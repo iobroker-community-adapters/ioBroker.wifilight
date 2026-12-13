@@ -216,4 +216,23 @@ describe('onData framing, LW12, CDevice.set and MiLightRGB._bri', () => {
 
         await h.unload();
     });
+
+    it('recovers from corrupt b0 b1 b2 b3 header with oversized payload length without stalling', async () => {
+        const h = createDeviceHarness('LD686');
+        await h.boot();
+        const socket = h.sockets[0];
+        socket.emit('connect');
+
+        const corruptV2 = Buffer.from([0xb0, 0xb1, 0xb2, 0xb3, 0x00, 0x02, 0x02, 0x3f, 0xff, 0xff]);
+        const validStatus = Buffer.from([
+            0x81, 0x35, 0x23, 0x61, 0x10, 0x50, 123, 0x00, 0x00, 0x00, 0x0a, 0x00, 0xf0, 0x93,
+        ]);
+
+        socket.emit('data', Buffer.concat([corruptV2, validStatus]));
+
+        expect(h.setCalls.filter(c => c.id === 'on').pop()).to.deep.equal({ id: 'on', val: true });
+        expect(h.setCalls.filter(c => c.id === 'r').pop()).to.deep.equal({ id: 'r', val: 123 });
+
+        await h.unload();
+    });
 });
