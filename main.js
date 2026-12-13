@@ -1026,6 +1026,9 @@ class WifiLight {
 
         while (this.dataBuffer.pos >= this.cmds.responseLen || this.dataBuffer.pos >= this.cmds.responseLen2) {
             const [lengthRead, states] = this.cmds.decodeResponse(this.dataBuffer);
+            if (lengthRead > this.dataBuffer.pos) {
+                break;
+            }
             this.log(`onData: raw: ${arrayToHex(this.dataBuffer, lengthRead)}`);
             this.dataBuffer.copyWithin(0, lengthRead, this.dataBuffer.pos);
             this.dataBuffer.pos -= lengthRead;
@@ -1042,7 +1045,9 @@ class WifiLight {
                 this.dev.set(usedStateNames.progNo.n, this.states.progNo);
                 this.dev.set(usedStateNames.progOn.n, this.states.progOn);
                 this.dev.set(usedStateNames.progSpeed.n, this.states.progSpeed);
-                this.dev.set(usedStateNames.white.n, this.states.white);
+                if (this.states.white !== undefined) {
+                    this.dev.set(usedStateNames.white.n, this.states.white);
+                }
 
                 let rgb = `#${this.states.red.toString(16).padStart(2, '0')}${this.states.green.toString(16).padStart(2, '0')}${this.states.blue.toString(16).padStart(2, '0')}`;
                 if (this.states.white !== undefined) {
