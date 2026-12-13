@@ -91,6 +91,7 @@ function createHarness({ deviceType = 'LD382A', deferUpdate = false } = {}) {
                     }
                 },
                 removeWithoutNameSpace: () => {},
+                get: () => undefined,
             },
             CDevice: class {
                 setDevice() {}
