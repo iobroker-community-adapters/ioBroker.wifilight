@@ -1,6 +1,6 @@
 const { EventEmitter } = require('node:events');
 const { expect } = require('chai');
-const proxyquire = require('proxyquire').noCallThru();
+const proxyquire = require('proxyquire');
 
 class FakeSocket extends EventEmitter {
     constructor() {
@@ -25,16 +25,14 @@ class FakeSocket extends EventEmitter {
     }
 
     destroy() {
-        if (!this.destroyed) {
-            this.destroyed = true;
-            this.emit('close', false);
-        }
+        this.destroyed = true;
     }
 }
 
-function createHarness() {
+function createHarness({ deviceType = 'LD382A', deferUpdate = false } = {}) {
     const sockets = [];
     const logs = { warn: [], debug: [], error: [] };
+    const pendingUpdateCallbacks = [];
     let adapterOptions = null;
 
     class TrackedSocket extends FakeSocket {
@@ -50,9 +48,9 @@ function createHarness() {
         config: {
             devices: [
                 {
-                    type: 'LD382A',
+                    type: deviceType,
                     ip: '192.168.1.50',
-                    port: 5577,
+                    port: deviceType === 'MiLight' ? 8899 : 5577,
                     name: 'TestLight',
                     pollIntervall: 0,
                 },
@@ -69,28 +67,32 @@ function createHarness() {
     };
 
     const startAdapter = proxyquire('../main', {
-        'node:net': { Socket: TrackedSocket },
+        'node:net': {
+            '@noCallThru': true,
+            Socket: TrackedSocket,
+        },
         '@iobroker/adapter-core': {
+            '@noCallThru': true,
             Adapter(opts) {
                 adapterOptions = opts;
                 return fakeAdapter;
             },
         },
         './lib/dontBeSoSoef': {
-            Timer: class {
-                clear() {}
-                set() {}
-            },
-            arrayToHex: () => '',
-            changeAdapterConfig: async () => {},
-            clone: v => v,
-            delObjectWithStates: async () => {},
             devices: {
                 init: (_adapter, cb) => cb && cb(),
-                update: cb => cb && cb(),
+                update: cb => {
+                    if (!cb) {
+                        return;
+                    }
+                    if (deferUpdate) {
+                        pendingUpdateCallbacks.push(cb);
+                    } else {
+                        cb();
+                    }
+                },
                 removeWithoutNameSpace: () => {},
             },
-            fullExtend: Object.assign,
             CDevice: class {
                 setDevice() {}
                 setChannel() {}
@@ -101,7 +103,6 @@ function createHarness() {
                 set() {}
                 update() {}
             },
-            compareArrays: () => false,
         },
     });
 
@@ -110,6 +111,7 @@ function createHarness() {
     return {
         sockets,
         logs,
+        pendingUpdateCallbacks,
         async boot() {
             adapterOptions.ready();
             await new Promise(resolve => setImmediate(resolve));
@@ -156,7 +158,7 @@ describe('WifiLight socket reconnect handling', () => {
         return timer.delay;
     }
 
-    it('reconnects on transient errors like ECONNREFUSED and ENETUNREACH with capped backoff', async () => {
+    it('reconnects on transient errors with capped backoff and ignores trailing close on destroyed socket', async () => {
         const h = createHarness();
         await h.boot();
         expect(h.sockets).to.have.lengthOf(1);
@@ -168,6 +170,8 @@ describe('WifiLight socket reconnect handling', () => {
             const socket = h.sockets[i];
             const err = Object.assign(new Error(`connect ${errorCodes[i]}`), { code: errorCodes[i] });
             socket.emit('error', err);
+            // Node emits close(true) asynchronously after error on the destroyed socket
+            socket.emit('close', true);
 
             expect(socket.destroyed).to.equal(true);
             expect(timers.size).to.equal(1);
@@ -218,13 +222,46 @@ describe('WifiLight socket reconnect handling', () => {
     it('cancels pending reconnect and suppresses new reconnects after close()/onUnload', async () => {
         const h = createHarness();
         await h.boot();
+        const socket = h.sockets[0];
 
-        h.sockets[0].emit('error', Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }));
+        socket.emit('error', Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }));
         expect(timers.size).to.equal(1);
 
         await h.unload();
 
         expect(timers.size).to.equal(0);
         expect(h.sockets).to.have.lengthOf(1);
+
+        // Trailing socket events after unload do not schedule a new reconnect
+        socket.emit('error', Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }));
+        socket.emit('close', true);
+        expect(timers.size).to.equal(0);
+        expect(h.sockets).to.have.lengthOf(1);
+
+        // Deferred device start after unload is blocked by isClosing
+        const hDeferred = createHarness({ deferUpdate: true });
+        await hDeferred.boot();
+        expect(hDeferred.pendingUpdateCallbacks).to.have.lengthOf(1);
+        await hDeferred.unload();
+        hDeferred.pendingUpdateCallbacks[0]();
+
+        expect(timers.size).to.equal(0);
+        expect(hDeferred.sockets).to.have.lengthOf(0);
+    });
+
+    it('does not auto-reconnect onlyConnectOnWrite (MiLight) devices', async () => {
+        const h = createHarness({ deviceType: 'MiLight' });
+        await h.boot();
+        // MiLight creates 5 zone instances
+        expect(h.sockets).to.have.lengthOf(5);
+
+        const socket = h.sockets[0];
+        socket.emit('error', Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }));
+        socket.emit('close', false);
+
+        expect(timers.size).to.equal(0);
+        expect(h.sockets).to.have.lengthOf(5);
+        expect(h.logs.error).to.have.lengthOf(1);
+        expect(h.logs.warn).to.have.lengthOf(0);
     });
 });

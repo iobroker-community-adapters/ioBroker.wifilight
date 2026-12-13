@@ -614,6 +614,17 @@ class WifiLight {
         return delay;
     }
 
+    scheduleReconnect(reason) {
+        const delay = this.getNextReconnectDelay();
+        const msg = `[${this.config.ip}] ${reason} - reconnecting in ${delay / 1000} sec...`;
+        if (this.reconnectAttempts === 1) {
+            adapter.log.warn(msg);
+        } else {
+            adapter.log.debug(msg);
+        }
+        this.reconnect(delay);
+    }
+
     reconnect(cb, timeout) {
         if (this.isClosing) {
             return;
@@ -625,17 +636,15 @@ class WifiLight {
 
         this.destroyClient();
 
-        this.reconnectTimeout =
-            this.reconnectTimeout ||
-            setTimeout(
-                () => {
-                    this.reconnectTimeout = null;
-                    if (!this.isClosing) {
-                        this.start(cb);
-                    }
-                },
-                timeout === undefined ? RECONNECT_BASE_DELAY_MS : timeout,
-            );
+        this.reconnectTimeout = setTimeout(
+            () => {
+                this.reconnectTimeout = null;
+                if (!this.isClosing) {
+                    this.start(cb);
+                }
+            },
+            timeout === undefined ? RECONNECT_BASE_DELAY_MS : timeout,
+        );
     }
 
     _write(data, cb) {
@@ -665,14 +674,7 @@ class WifiLight {
             const ts = debug ? `(${Math.round((Date.now() - this.ts) / 1000)} sec) ` : '';
             this.log(`onClose ${ts}hasError=${hasError} client=${this.config.ip}:${this.config.port}`);
             if (!this.isClosing && !this.USE_SOCKET_ONCE) {
-                const delay = this.getNextReconnectDelay();
-                const msg = `[${this.config.ip}] connection closed unexpectedly - reconnecting in ${delay / 1000} sec...`;
-                if (this.reconnectAttempts === 1) {
-                    adapter.log.warn(msg);
-                } else {
-                    adapter.log.debug(msg);
-                }
-                this.reconnect(delay);
+                this.scheduleReconnect('connection closed unexpectedly');
             }
         });
         client.on('error', error => {
@@ -681,14 +683,7 @@ class WifiLight {
             }
             this.setOnline(false);
             if (!this.isClosing && !this.USE_SOCKET_ONCE) {
-                const delay = this.getNextReconnectDelay();
-                const msg = `[${this.config.ip}] onError: ${error.code} ${error.message} - reconnecting in ${delay / 1000} sec...`;
-                if (this.reconnectAttempts === 1) {
-                    adapter.log.warn(msg);
-                } else {
-                    adapter.log.debug(msg);
-                }
-                this.reconnect(delay);
+                this.scheduleReconnect(`onError: ${error.code} ${error.message}`);
             } else {
                 adapter.log.error(`[${this.config.ip}] onError: ${error.code} ${error.message}`);
             }
