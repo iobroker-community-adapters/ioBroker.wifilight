@@ -665,7 +665,12 @@ class WifiLight {
         }
         const client = new net.Socket();
         this.client = client;
-        client.on('data', data => this.onData(data));
+        client.on('data', data => {
+            if (this.client !== client || this.isClosing) {
+                return;
+            }
+            this.onData(data);
+        });
         client.on('close', hasError => {
             if (this.client !== client) {
                 return;

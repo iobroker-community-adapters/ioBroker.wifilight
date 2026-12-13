@@ -30,6 +30,7 @@ class FakeSocket extends EventEmitter {
 function createHarness({ deviceType = 'LD382A', deferUpdate = false } = {}) {
     const sockets = [];
     const logs = { warn: [], debug: [], error: [] };
+    const setCalls = [];
     const pendingUpdateCallbacks = [];
     let adapterOptions = null;
 
@@ -98,7 +99,9 @@ function createHarness({ deviceType = 'LD382A', deferUpdate = false } = {}) {
                     return '192_168_1_50';
                 }
                 createNew() {}
-                set() {}
+                set(id, val) {
+                    setCalls.push({ id, val });
+                }
                 update() {}
             },
         },
@@ -109,6 +112,7 @@ function createHarness({ deviceType = 'LD382A', deferUpdate = false } = {}) {
     return {
         sockets,
         logs,
+        setCalls,
         pendingUpdateCallbacks,
         async boot() {
             adapterOptions.ready();
@@ -253,5 +257,25 @@ describe('WifiLight socket reconnect handling', () => {
         expect(h.sockets).to.have.lengthOf(5);
         expect(h.logs.error).to.have.lengthOf(1);
         expect(h.logs.warn).to.have.lengthOf(0);
+    });
+
+    it('ignores data events from stale or closing sockets', async () => {
+        const h = createHarness();
+        await h.boot();
+        const socket1 = h.sockets[0];
+        const statusFrame = Buffer.from([0x81, 0x04, 0x23, 0x61, 0x21, 0x1d, 55, 0, 0, 0, 0, 0, 0, 0]);
+
+        socket1.emit('error', Object.assign(new Error('reset'), { code: 'ECONNRESET' }));
+        h.setCalls.length = 0;
+        socket1.emit('data', statusFrame);
+        expect(h.setCalls).to.have.lengthOf(0);
+
+        runNextTimer();
+        const socket2 = h.sockets[1];
+        await h.unload();
+
+        h.setCalls.length = 0;
+        socket2.emit('data', statusFrame);
+        expect(h.setCalls).to.have.lengthOf(0);
     });
 });
