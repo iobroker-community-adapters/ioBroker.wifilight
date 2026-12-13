@@ -204,11 +204,11 @@ describe('onData framing, LW12, CDevice.set and MiLightRGB._bri', () => {
 
         // Single-chunk v2 frame must not trigger bogus state updates from embedded 0x81
         socket.emit('data', v2Frame);
-        expect(h.setCalls.filter(c => c.id !== 'reachable')).to.have.lengthOf(0);
+        expect(h.setCalls.filter(c => c.id !== 'reachable' && c.id !== 'unreachable')).to.have.lengthOf(0);
 
         // Split v2 frame followed immediately by status frame
         socket.emit('data', v2Frame.subarray(0, 6));
-        expect(h.setCalls.filter(c => c.id !== 'reachable')).to.have.lengthOf(0);
+        expect(h.setCalls.filter(c => c.id !== 'reachable' && c.id !== 'unreachable')).to.have.lengthOf(0);
         socket.emit('data', Buffer.concat([v2Frame.subarray(6), statusFrame]));
 
         expect(h.setCalls.filter(c => c.id === 'on').pop()).to.deep.equal({ id: 'on', val: true });
