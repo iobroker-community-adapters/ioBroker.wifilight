@@ -317,6 +317,9 @@ function startAdapter() {
     return adapter;
 }
 
+const RECONNECT_BASE_DELAY_MS = 5000;
+const RECONNECT_MAX_DELAY_MS = 60000;
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 class WifiLight {
     constructor(config) {
@@ -326,6 +329,8 @@ class WifiLight {
         this.zone = undefined;
         this.config = config;
         this.isOnline = false;
+        this.isClosing = false;
+        this.reconnectAttempts = 0;
         this.cmds = commands[config.type];
         this.prgTimer = new Timer();
     }
@@ -603,7 +608,16 @@ class WifiLight {
         }
     }
 
+    getNextReconnectDelay() {
+        const delay = Math.min(RECONNECT_BASE_DELAY_MS * 2 ** this.reconnectAttempts, RECONNECT_MAX_DELAY_MS);
+        this.reconnectAttempts++;
+        return delay;
+    }
+
     reconnect(cb, timeout) {
+        if (this.isClosing) {
+            return;
+        }
         if (cb && typeof cb !== 'function') {
             timeout = cb;
             cb = undefined;
@@ -616,9 +630,11 @@ class WifiLight {
             setTimeout(
                 () => {
                     this.reconnectTimeout = null;
-                    this.start(cb);
+                    if (!this.isClosing) {
+                        this.start(cb);
+                    }
                 },
-                timeout === undefined ? 5000 : timeout,
+                timeout === undefined ? RECONNECT_BASE_DELAY_MS : timeout,
             );
     }
 
@@ -631,38 +647,58 @@ class WifiLight {
     }
 
     start(cb) {
+        if (this.isClosing) {
+            return;
+        }
         this.destroyClient();
         if (debug) {
             this.ts = Date.now();
         }
-        this.client = new net.Socket();
-        this.client.on('data', data => this.onData(data));
-        this.client.on('close', hasError => {
+        const client = new net.Socket();
+        this.client = client;
+        client.on('data', data => this.onData(data));
+        client.on('close', hasError => {
+            if (this.client !== client) {
+                return;
+            }
             this.setOnline(false);
             const ts = debug ? `(${Math.round((Date.now() - this.ts) / 1000)} sec) ` : '';
             this.log(`onClose ${ts}hasError=${hasError} client=${this.config.ip}:${this.config.port}`);
+            if (!this.isClosing && !this.USE_SOCKET_ONCE) {
+                const delay = this.getNextReconnectDelay();
+                const msg = `[${this.config.ip}] connection closed unexpectedly - reconnecting in ${delay / 1000} sec...`;
+                if (this.reconnectAttempts === 1) {
+                    adapter.log.warn(msg);
+                } else {
+                    adapter.log.debug(msg);
+                }
+                this.reconnect(delay);
+            }
         });
-        this.client.on('error', error => {
-            switch (error.code) {
-                case 'ECONNRESET':
-                case 'ETIMEDOUT':
-                case 'EHOSTUNREACH':
-                case 'EPIPE':
-                    adapter.log.warn(
-                        `[${this.config.ip}] onError: ${error.code} ${error.message} - reconnecting in 5 sec...`,
-                    );
-                    this.reconnect(5000);
-                    break;
-                default:
-                    adapter.log.error(
-                        `[${this.config.ip}] onError: ${error.code} ${error.message} - will not be reconnected`,
-                    );
-                    break;
+        client.on('error', error => {
+            if (this.client !== client) {
+                return;
             }
             this.setOnline(false);
+            if (!this.isClosing && !this.USE_SOCKET_ONCE) {
+                const delay = this.getNextReconnectDelay();
+                const msg = `[${this.config.ip}] onError: ${error.code} ${error.message} - reconnecting in ${delay / 1000} sec...`;
+                if (this.reconnectAttempts === 1) {
+                    adapter.log.warn(msg);
+                } else {
+                    adapter.log.debug(msg);
+                }
+                this.reconnect(delay);
+            } else {
+                adapter.log.error(`[${this.config.ip}] onError: ${error.code} ${error.message}`);
+            }
         });
 
-        this.client.connect(this.config.port, this.config.ip, () => {
+        client.connect(this.config.port, this.config.ip, () => {
+            if (this.client !== client) {
+                return;
+            }
+            this.reconnectAttempts = 0;
             this.log(`${this.config.ip} connected`);
             this.setOnline(true);
             this.runUpdateTimer();
@@ -709,8 +745,9 @@ class WifiLight {
         this.prgTimer.clear();
 
         if (this.client) {
-            this.client.destroy();
+            const client = this.client;
             this.client = null;
+            client.destroy();
         }
     }
 
@@ -744,6 +781,7 @@ class WifiLight {
     }
 
     close() {
+        this.isClosing = true;
         this.clearQueue();
         this.destroyClient();
     }

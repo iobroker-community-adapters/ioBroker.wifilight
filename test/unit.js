@@ -1,0 +1,230 @@
+const { EventEmitter } = require('node:events');
+const { expect } = require('chai');
+const proxyquire = require('proxyquire').noCallThru();
+
+class FakeSocket extends EventEmitter {
+    constructor() {
+        super();
+        this.destroyed = false;
+        this.connectCalls = [];
+    }
+
+    connect(port, host, cb) {
+        this.connectCalls.push({ port, host });
+        if (cb) {
+            this.once('connect', cb);
+        }
+        return this;
+    }
+
+    write(_data, cb) {
+        if (cb) {
+            cb();
+        }
+        return true;
+    }
+
+    destroy() {
+        if (!this.destroyed) {
+            this.destroyed = true;
+            this.emit('close', false);
+        }
+    }
+}
+
+function createHarness() {
+    const sockets = [];
+    const logs = { warn: [], debug: [], error: [] };
+    let adapterOptions = null;
+
+    class TrackedSocket extends FakeSocket {
+        constructor() {
+            super();
+            sockets.push(this);
+        }
+    }
+
+    const fakeAdapter = {
+        namespace: 'wifilight.0',
+        ioPack: { common: { version: '2.0.3' } },
+        config: {
+            devices: [
+                {
+                    type: 'LD382A',
+                    ip: '192.168.1.50',
+                    port: 5577,
+                    name: 'TestLight',
+                    pollIntervall: 0,
+                },
+            ],
+        },
+        log: {
+            warn: msg => logs.warn.push(msg),
+            debug: msg => logs.debug.push(msg),
+            error: msg => logs.error.push(msg),
+        },
+        getForeignState: (_id, cb) => cb(null, { val: '2.0.3' }),
+        getDevicesAsync: async () => [],
+        subscribeStates: () => {},
+    };
+
+    const startAdapter = proxyquire('../main', {
+        'node:net': { Socket: TrackedSocket },
+        '@iobroker/adapter-core': {
+            Adapter(opts) {
+                adapterOptions = opts;
+                return fakeAdapter;
+            },
+        },
+        './lib/dontBeSoSoef': {
+            Timer: class {
+                clear() {}
+                set() {}
+            },
+            arrayToHex: () => '',
+            changeAdapterConfig: async () => {},
+            clone: v => v,
+            delObjectWithStates: async () => {},
+            devices: {
+                init: (_adapter, cb) => cb && cb(),
+                update: cb => cb && cb(),
+                removeWithoutNameSpace: () => {},
+            },
+            fullExtend: Object.assign,
+            CDevice: class {
+                setDevice() {}
+                setChannel() {}
+                getFullId() {
+                    return '192_168_1_50';
+                }
+                createNew() {}
+                set() {}
+                update() {}
+            },
+            compareArrays: () => false,
+        },
+    });
+
+    startAdapter();
+
+    return {
+        sockets,
+        logs,
+        async boot() {
+            adapterOptions.ready();
+            await new Promise(resolve => setImmediate(resolve));
+        },
+        unload() {
+            return new Promise(resolve => adapterOptions.unload(resolve));
+        },
+    };
+}
+
+describe('WifiLight socket reconnect handling', () => {
+    let origSetTimeout;
+    let origClearTimeout;
+    let timers;
+    let nextTimerId;
+
+    beforeEach(() => {
+        origSetTimeout = global.setTimeout;
+        origClearTimeout = global.clearTimeout;
+        timers = new Map();
+        nextTimerId = 1;
+
+        global.setTimeout = (fn, delay, ...args) => {
+            const id = nextTimerId++;
+            timers.set(id, { fn, delay, args });
+            return id;
+        };
+        global.clearTimeout = id => {
+            timers.delete(id);
+        };
+    });
+
+    afterEach(() => {
+        global.setTimeout = origSetTimeout;
+        global.clearTimeout = origClearTimeout;
+    });
+
+    function runNextTimer() {
+        const entry = timers.entries().next();
+        expect(entry.done).to.equal(false);
+        const [id, timer] = entry.value;
+        timers.delete(id);
+        timer.fn(...timer.args);
+        return timer.delay;
+    }
+
+    it('reconnects on transient errors like ECONNREFUSED and ENETUNREACH with capped backoff', async () => {
+        const h = createHarness();
+        await h.boot();
+        expect(h.sockets).to.have.lengthOf(1);
+
+        const errorCodes = ['ECONNREFUSED', 'ENETUNREACH', 'EHOSTDOWN', 'ENETRESET', 'ECONNREFUSED', 'ECONNREFUSED'];
+        const expectedDelays = [5000, 10000, 20000, 40000, 60000, 60000];
+
+        for (let i = 0; i < errorCodes.length; i++) {
+            const socket = h.sockets[i];
+            const err = Object.assign(new Error(`connect ${errorCodes[i]}`), { code: errorCodes[i] });
+            socket.emit('error', err);
+
+            expect(socket.destroyed).to.equal(true);
+            expect(timers.size).to.equal(1);
+            const delay = runNextTimer();
+            expect(delay).to.equal(expectedDelays[i]);
+            expect(h.sockets).to.have.lengthOf(i + 2);
+        }
+
+        // Only first failure logs warn; subsequent retries log debug to avoid spam
+        expect(h.logs.warn).to.have.lengthOf(1);
+        expect(h.logs.debug.filter(m => m.includes('reconnecting in'))).to.have.lengthOf(errorCodes.length - 1);
+    });
+
+    it('reconnects on unexpected close without prior error event', async () => {
+        const h = createHarness();
+        await h.boot();
+        expect(h.sockets).to.have.lengthOf(1);
+
+        h.sockets[0].emit('connect');
+        h.sockets[0].emit('close', false);
+
+        expect(timers.size).to.equal(1);
+        const delay = runNextTimer();
+        expect(delay).to.equal(5000);
+        expect(h.sockets).to.have.lengthOf(2);
+    });
+
+    it('resets reconnect backoff after successful connect', async () => {
+        const h = createHarness();
+        await h.boot();
+
+        // Fail twice: 5s -> 10s
+        h.sockets[0].emit('error', Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }));
+        expect(runNextTimer()).to.equal(5000);
+
+        h.sockets[1].emit('error', Object.assign(new Error('unreachable'), { code: 'ENETUNREACH' }));
+        expect(runNextTimer()).to.equal(10000);
+
+        // Next socket connects successfully -> backoff resets
+        h.sockets[2].emit('connect');
+
+        // Subsequent error starts at 5s again
+        h.sockets[2].emit('error', Object.assign(new Error('reset'), { code: 'ECONNRESET' }));
+        expect(runNextTimer()).to.equal(5000);
+        expect(h.sockets).to.have.lengthOf(4);
+    });
+
+    it('cancels pending reconnect and suppresses new reconnects after close()/onUnload', async () => {
+        const h = createHarness();
+        await h.boot();
+
+        h.sockets[0].emit('error', Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }));
+        expect(timers.size).to.equal(1);
+
+        await h.unload();
+
+        expect(timers.size).to.equal(0);
+        expect(h.sockets).to.have.lengthOf(1);
+    });
+});

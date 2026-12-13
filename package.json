@@ -58,10 +58,11 @@
     "main.js"
   ],
   "scripts": {
+    "test:unit": "mocha test/unit --exit",
     "test:package": "mocha test/package --exit",
     "test:integration": "mocha test/integration --exit",
     "test:legacy": "mocha test/legacy --exit",
-    "test": "npm run test:integration && npm run test:package && npm run test:legacy",
+    "test": "npm run test:unit && npm run test:integration && npm run test:package && npm run test:legacy",
     "check": "tsc --noEmit -p tsconfig.check.json",
     "lint": "eslint -c eslint.config.mjs .",
     "translate": "translate-adapter",
