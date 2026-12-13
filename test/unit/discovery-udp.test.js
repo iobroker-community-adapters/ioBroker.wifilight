@@ -3,15 +3,20 @@ const { expect } = require('chai');
 const proxyquire = require('proxyquire');
 
 class FakeUdpSocket extends EventEmitter {
-    constructor() {
+    constructor({ failBindSync = false } = {}) {
         super();
         this.events = [];
         this.closed = false;
         this.broadcastEnabled = false;
+        this.sendCallbacks = [];
+        this.failBindSync = failBindSync;
     }
 
     bind() {
         this.events.push('bind');
+        if (this.failBindSync) {
+            this.emit('error', Object.assign(new Error('EADDRINUSE'), { code: 'EADDRINUSE' }));
+        }
     }
 
     setBroadcast(flag) {
@@ -21,7 +26,8 @@ class FakeUdpSocket extends EventEmitter {
 
     send(_buf, _offset, _len, _port, ip, cb) {
         this.events.push(`send:${ip}:broadcast=${this.broadcastEnabled}`);
-        if (cb) {
+        this.sendCallbacks.push(cb);
+        if (typeof cb === 'function') {
             cb();
         }
     }
@@ -71,13 +77,13 @@ describe('discovery UDP error handling and broadcast ordering', () => {
         global.clearInterval = origClearInterval;
     });
 
-    function createDiscovery() {
+    function createDiscovery({ failFirstBindSync = false } = {}) {
         const sockets = [];
-        const discovery = proxyquire('../lib/discovery', {
+        const discovery = proxyquire('../../lib/discovery', {
             'node:dgram': {
                 '@noCallThru': true,
                 createSocket() {
-                    const s = new FakeUdpSocket();
+                    const s = new FakeUdpSocket({ failBindSync: failFirstBindSync && sockets.length === 0 });
                     sockets.push(s);
                     return s;
                 },
@@ -94,36 +100,37 @@ describe('discovery UDP error handling and broadcast ordering', () => {
         return { discovery, sockets };
     }
 
-    it('handles EADDRINUSE on scanForDevices without throwing and continues to MiLight scan', () => {
-        const { discovery, sockets } = createDiscovery();
+    it('handles synchronous EADDRINUSE on bind without dangling timers and continues to MiLight scan', () => {
+        const { discovery, sockets } = createDiscovery({ failFirstBindSync: true });
         let finalResult = null;
 
-        discovery.scanForAllDevices(
-            () => true,
-            res => {
-                finalResult = res;
-            },
-        );
-
-        expect(sockets).to.have.lengthOf(1);
         expect(() =>
-            sockets[0].emit('error', Object.assign(new Error('EADDRINUSE'), { code: 'EADDRINUSE' })),
+            discovery.scanForAllDevices(
+                () => true,
+                res => {
+                    finalResult = res;
+                },
+            ),
         ).to.not.throw();
+
+        expect(sockets).to.have.lengthOf(2);
         expect(sockets[0].closed).to.equal(true);
         expect(intervals.size).to.equal(0);
+        // Only the MiLight scanner timeout remains active; scanForDevices left no dangling timer
+        expect(timers.size).to.equal(1);
+        const [miTimerId, miTimeout] = timers.entries().next().value;
+        expect(miTimeout.delay).to.equal(2000);
 
-        // Second socket is MiLight scanner
-        expect(sockets).to.have.lengthOf(2);
         sockets[1].emit('listening');
         sockets[1].emit('message', Buffer.from('192.168.1.99,AABBCCDDEEFF'));
 
-        const [, miTimeout] = timers.entries().next().value;
+        timers.delete(miTimerId);
         miTimeout.fn();
 
         expect(finalResult).to.deep.equal([{ name: 'Mi-Light', mac: 'AABBCCDDEEFF', ip: '192.168.1.99' }]);
     });
 
-    it('calls setBroadcast(true) before send() in both scanners', () => {
+    it('calls setBroadcast(true) before send() and supplies send error callbacks in both scanners', () => {
         const { discovery, sockets } = createDiscovery();
         let finalResult = null;
 
@@ -134,20 +141,20 @@ describe('discovery UDP error handling and broadcast ordering', () => {
             },
         );
 
-        // First scanner (port 48899)
         const s1 = sockets[0];
         s1.emit('listening');
         expect(s1.events.slice(0, 3)).to.deep.equal(['bind', 'setBroadcast:true', 'send:192.168.1.255:broadcast=true']);
+        expect(s1.sendCallbacks[0]).to.be.a('function');
         s1.emit('message', Buffer.from('192.168.1.20,112233445566,HF-LPB100-ZJ200'), { port: 48899 });
 
         const [t1Id, t1] = timers.entries().next().value;
         timers.delete(t1Id);
         t1.fn();
 
-        // Second scanner (MiLight)
         const s2 = sockets[1];
         s2.emit('listening');
         expect(s2.events.slice(0, 3)).to.deep.equal(['bind', 'setBroadcast:true', 'send:255.255.255.255:broadcast=true']);
+        expect(s2.sendCallbacks[0]).to.be.a('function');
 
         const [t2Id, t2] = timers.entries().next().value;
         timers.delete(t2Id);
