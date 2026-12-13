@@ -6,11 +6,9 @@ class FakeSocket extends EventEmitter {
     constructor() {
         super();
         this.destroyed = false;
-        this.connectCalls = [];
     }
 
-    connect(port, host, cb) {
-        this.connectCalls.push({ port, host });
+    connect(_port, _host, cb) {
         if (cb) {
             this.once('connect', cb);
         }
@@ -66,7 +64,7 @@ function createHarness({ deviceType = 'LD382A', deferUpdate = false } = {}) {
         subscribeStates: () => {},
     };
 
-    const startAdapter = proxyquire('../main', {
+    const startAdapter = proxyquire('../../main', {
         'node:net': {
             '@noCallThru': true,
             Socket: TrackedSocket,
@@ -170,7 +168,6 @@ describe('WifiLight socket reconnect handling', () => {
             const socket = h.sockets[i];
             const err = Object.assign(new Error(`connect ${errorCodes[i]}`), { code: errorCodes[i] });
             socket.emit('error', err);
-            // Node emits close(true) asynchronously after error on the destroyed socket
             socket.emit('close', true);
 
             expect(socket.destroyed).to.equal(true);
@@ -180,7 +177,6 @@ describe('WifiLight socket reconnect handling', () => {
             expect(h.sockets).to.have.lengthOf(i + 2);
         }
 
-        // Only first failure logs warn; subsequent retries log debug to avoid spam
         expect(h.logs.warn).to.have.lengthOf(1);
         expect(h.logs.debug.filter(m => m.includes('reconnecting in'))).to.have.lengthOf(errorCodes.length - 1);
     });
@@ -203,17 +199,14 @@ describe('WifiLight socket reconnect handling', () => {
         const h = createHarness();
         await h.boot();
 
-        // Fail twice: 5s -> 10s
         h.sockets[0].emit('error', Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }));
         expect(runNextTimer()).to.equal(5000);
 
         h.sockets[1].emit('error', Object.assign(new Error('unreachable'), { code: 'ENETUNREACH' }));
         expect(runNextTimer()).to.equal(10000);
 
-        // Next socket connects successfully -> backoff resets
         h.sockets[2].emit('connect');
 
-        // Subsequent error starts at 5s again
         h.sockets[2].emit('error', Object.assign(new Error('reset'), { code: 'ECONNRESET' }));
         expect(runNextTimer()).to.equal(5000);
         expect(h.sockets).to.have.lengthOf(4);
@@ -232,13 +225,11 @@ describe('WifiLight socket reconnect handling', () => {
         expect(timers.size).to.equal(0);
         expect(h.sockets).to.have.lengthOf(1);
 
-        // Trailing socket events after unload do not schedule a new reconnect
         socket.emit('error', Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }));
         socket.emit('close', true);
         expect(timers.size).to.equal(0);
         expect(h.sockets).to.have.lengthOf(1);
 
-        // Deferred device start after unload is blocked by isClosing
         const hDeferred = createHarness({ deferUpdate: true });
         await hDeferred.boot();
         expect(hDeferred.pendingUpdateCallbacks).to.have.lengthOf(1);
@@ -252,7 +243,6 @@ describe('WifiLight socket reconnect handling', () => {
     it('does not auto-reconnect onlyConnectOnWrite (MiLight) devices', async () => {
         const h = createHarness({ deviceType: 'MiLight' });
         await h.boot();
-        // MiLight creates 5 zone instances
         expect(h.sockets).to.have.lengthOf(5);
 
         const socket = h.sockets[0];
