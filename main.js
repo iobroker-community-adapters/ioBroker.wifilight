@@ -406,7 +406,8 @@ class WifiLight {
         let co;
         switch (stateName) {
             case usedStateNames.transition.n:
-                this.dev.setraw(usedStateNames.transition.n, val);
+                this.dev.set(usedStateNames.transition.n, val);
+                this.dev.update();
                 break;
             case 'onTime':
                 this.onTime(channel, val);
@@ -566,9 +567,9 @@ class WifiLight {
 
         function doIt() {
             if (self.queue.length > 0) {
-                this.doItTimeout && clearTimeout(this.doItTimeout);
-                this.doItTimeout = setTimeout(() => {
-                    this.doItTimeout = null;
+                self.doItTimeout && clearTimeout(self.doItTimeout);
+                self.doItTimeout = setTimeout(() => {
+                    self.doItTimeout = null;
                     doIt();
                 }, self.queue.length * 2);
                 return;
