@@ -23,6 +23,8 @@ class FakeSocket extends EventEmitter {
 function createDeviceHarness(deviceType) {
     const sockets = [];
     const setCalls = [];
+    const objects = {};
+    const list = [];
     let adapterOptions = null;
 
     class TrackedSocket extends FakeSocket {
@@ -53,7 +55,7 @@ function createDeviceHarness(deviceType) {
         subscribeStates: () => {},
     };
 
-    const { devices, CDevice } = require('../lib/dontBeSoSoef');
+    const { CDevice } = require('../../lib/dontBeSoSoef');
 
     class SpyCDevice extends CDevice {
         constructor(name, devs) {
@@ -66,7 +68,7 @@ function createDeviceHarness(deviceType) {
         }
     }
 
-    const startAdapter = proxyquire('../main', {
+    const startAdapter = proxyquire('../../main', {
         'node:net': { '@noCallThru': true, Socket: TrackedSocket },
         '@iobroker/adapter-core': {
             '@noCallThru': true,
@@ -81,11 +83,11 @@ function createDeviceHarness(deviceType) {
                 update: cb => cb && cb(),
                 removeWithoutNameSpace: () => {},
                 invalidate: () => {},
-                objects: devices.objects,
-                list: devices.list,
-                has: devices.has.bind(devices),
+                objects,
+                list,
+                has: id => Object.prototype.hasOwnProperty.call(objects, id),
                 setState: () => {},
-                getObjectEx: devices.getObjectEx.bind(devices),
+                getObjectEx: id => objects[id],
             },
             CDevice: SpyCDevice,
         },
@@ -108,7 +110,7 @@ function createDeviceHarness(deviceType) {
 }
 
 describe('onData framing, LW12, CDevice.set and MiLightRGB._bri', () => {
-    it('waits for remaining bytes on split LD382A TCP frames and handles 4-byte power ACK', async () => {
+    it('waits for remaining bytes on split LD382A TCP frames and keeps alignment after 4-byte power ACK', async () => {
         const h = createDeviceHarness('LD382A');
         await h.boot();
         const socket = h.sockets[0];
@@ -121,11 +123,12 @@ describe('onData framing, LW12, CDevice.set and MiLightRGB._bri', () => {
 
         // Remaining 8 bytes complete the 14-byte status response cleanly
         socket.emit('data', fullFrame.subarray(6));
-        const rCall = h.setCalls.find(c => c.id === 'r');
-        expect(rCall).to.deep.equal({ id: 'r', val: 11 });
+        expect(h.setCalls.filter(c => c.id === 'r').pop()).to.deep.equal({ id: 'r', val: 11 });
 
-        // 4-byte power ACK is consumed cleanly
+        // 4-byte power ACK is consumed cleanly so a subsequent 14-byte status frame decodes aligned
         socket.emit('data', Buffer.from([0x00, 0x71, 0x23, 0x94]));
+        socket.emit('data', Buffer.from([129, 4, 35, 97, 33, 9, 99, 22, 33, 255, 3, 0, 0, 119]));
+        expect(h.setCalls.filter(c => c.id === 'r').pop()).to.deep.equal({ id: 'r', val: 99 });
 
         await h.unload();
     });
@@ -146,7 +149,7 @@ describe('onData framing, LW12, CDevice.set and MiLightRGB._bri', () => {
     });
 
     it('handles undefined value in CDevice.set without throwing TypeError', () => {
-        const { CDevice, devices } = require('../lib/dontBeSoSoef');
+        const { CDevice, devices } = require('../../lib/dontBeSoSoef');
         devices.setAdapter({ setState: () => {} });
         devices.setRaw('testdev.someState', { val: 'initial' });
         const dev = new CDevice('testdev', devices);
@@ -155,7 +158,7 @@ describe('onData framing, LW12, CDevice.set and MiLightRGB._bri', () => {
     });
 
     it('returns flat command array with separator from MiLightRGB._bri', () => {
-        const { MiLightRGB, VARS } = require('../lib/devices');
+        const { MiLightRGB, VARS } = require('../../lib/devices');
         const cmd = MiLightRGB._bri(50);
         expect(cmd).to.be.an('array');
         expect(cmd.slice(0, 3)).to.deep.equal(MiLightRGB.on);
