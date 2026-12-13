@@ -99,6 +99,7 @@ function createHarness() {
                 },
                 objects,
                 list,
+                get: id => objects[id],
                 has: id => Object.prototype.hasOwnProperty.call(objects, id),
                 setState: (id, val, ack) => {
                     if (objects[id]) {
