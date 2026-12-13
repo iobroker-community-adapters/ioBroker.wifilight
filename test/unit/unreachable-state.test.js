@@ -89,6 +89,7 @@ function createHarness(deviceType, deviceOverrides) {
         invalidate: () => {},
         objects,
         list,
+        get: id => objects[id],
         has: id => Object.prototype.hasOwnProperty.call(objects, id),
         setState: (id, val) => {
             if (objects[id]) {
