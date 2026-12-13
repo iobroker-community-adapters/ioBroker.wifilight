@@ -186,6 +186,12 @@ const usedStateNames = {
         val: false,
         common: { write: false, type: 'boolean', role: 'indicator.reachable' },
     },
+    unreach: {
+        n: 'unreachable',
+        g: 1,
+        val: true,
+        common: { read: true, write: false, type: 'boolean', role: 'indicator.maintenance.unreach' },
+    },
     on: { n: 'on', g: 3, val: false, common: { type: 'boolean', role: 'switch' } },
     bri: {
         n: 'bri',
@@ -767,6 +773,7 @@ class WifiLight {
             return;
         }
         this.dev.set(usedStateNames.online.n, val);
+        this.dev.set(usedStateNames.unreach.n, val === null ? null : !val);
         devices.update();
     }
 
