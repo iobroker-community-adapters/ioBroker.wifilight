@@ -1,20 +1,24 @@
 const { expect } = require('chai');
-const proxyquire = require('proxyquire').noCallThru();
+const proxyquire = require('proxyquire');
 
 describe('startAdapter compact mode options', () => {
-    it('forwards compact options to utils.Adapter', () => {
+    function loadWithAdapterCapture() {
         const calls = [];
         const fakeAdapter = { name: 'wifilight' };
-
-        const startAdapter = proxyquire('../main', {
+        const startAdapter = proxyquire('../../main', {
             '@iobroker/adapter-core': {
+                '@noCallThru': true,
                 Adapter(opts) {
                     calls.push(opts);
                     return fakeAdapter;
                 },
             },
         });
+        return { startAdapter, calls, fakeAdapter };
+    }
 
+    it('forwards compact options to utils.Adapter', () => {
+        const { startAdapter, calls, fakeAdapter } = loadWithAdapterCapture();
         const result = startAdapter({
             compact: true,
             compactInstance: '0',
@@ -32,18 +36,7 @@ describe('startAdapter compact mode options', () => {
     });
 
     it('works when called without arguments', () => {
-        const calls = [];
-        const fakeAdapter = { name: 'wifilight' };
-
-        const startAdapter = proxyquire('../main', {
-            '@iobroker/adapter-core': {
-                Adapter(opts) {
-                    calls.push(opts);
-                    return fakeAdapter;
-                },
-            },
-        });
-
+        const { startAdapter, calls, fakeAdapter } = loadWithAdapterCapture();
         const result = startAdapter();
 
         expect(result).to.equal(fakeAdapter);
