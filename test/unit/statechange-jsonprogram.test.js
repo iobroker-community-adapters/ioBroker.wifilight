@@ -23,6 +23,9 @@ class FakeSocket extends EventEmitter {
 function createHarness() {
     const sockets = [];
     const setCalls = [];
+    const setStateCalls = [];
+    const objects = {};
+    const list = [];
     let updateCalls = 0;
     let adapterOptions = null;
 
@@ -54,7 +57,7 @@ function createHarness() {
         subscribeStates: () => {},
     };
 
-    const { devices, CDevice } = require('../lib/dontBeSoSoef');
+    const { CDevice } = require('../../lib/dontBeSoSoef');
 
     class SpyCDevice extends CDevice {
         constructor(name, devs) {
@@ -67,7 +70,7 @@ function createHarness() {
         }
     }
 
-    const startAdapter = proxyquire('../main', {
+    const startAdapter = proxyquire('../../main', {
         'node:net': { '@noCallThru': true, Socket: TrackedSocket },
         '@iobroker/adapter-core': {
             '@noCallThru': true,
@@ -79,21 +82,31 @@ function createHarness() {
         './lib/dontBeSoSoef': {
             devices: {
                 init: (_adapter, cb) => cb && cb(),
-                update: (list, cb) => {
+                update: (listArg, cb) => {
                     updateCalls++;
-                    if (typeof list === 'function') {
-                        list();
+                    if (typeof listArg === 'function') {
+                        listArg();
                     } else if (typeof cb === 'function') {
                         cb();
                     }
                 },
                 removeWithoutNameSpace: () => {},
-                invalidate: () => {},
-                objects: devices.objects,
-                list: devices.list,
-                has: devices.has.bind(devices),
-                setState: () => {},
-                getObjectEx: devices.getObjectEx.bind(devices),
+                invalidate: id => {
+                    const key = id.slice(fakeAdapter.namespace.length + 1);
+                    if (objects[key]) {
+                        objects[key].val = undefined;
+                    }
+                },
+                objects,
+                list,
+                has: id => Object.prototype.hasOwnProperty.call(objects, id),
+                setState: (id, val, ack) => {
+                    if (objects[id]) {
+                        objects[id].val = val;
+                    }
+                    setStateCalls.push({ id, val, ack });
+                },
+                getObjectEx: id => objects[id],
             },
             CDevice: SpyCDevice,
         },
@@ -104,6 +117,8 @@ function createHarness() {
     return {
         sockets,
         setCalls,
+        setStateCalls,
+        objects,
         getUpdateCalls: () => updateCalls,
         stateChange(id, state) {
             adapterOptions.stateChange(id, state);
@@ -112,6 +127,7 @@ function createHarness() {
             adapterOptions.ready();
             await new Promise(resolve => setImmediate(resolve));
             setCalls.length = 0;
+            setStateCalls.length = 0;
             updateCalls = 0;
         },
         unload() {
@@ -147,13 +163,15 @@ describe('stateChange trans and runJsonProgram crashes', () => {
         global.clearTimeout = origClearTimeout;
     });
 
-    it('updates trans state via dev.set and dev.update without throwing', async () => {
+    it('updates existing trans state via dev.set, setState and dev.update without throwing', async () => {
         const h = createHarness();
         await h.boot();
         h.sockets[0].emit('connect');
+        h.objects['192_168_1_50.trans'] = { val: 30 };
 
         expect(() => h.stateChange('wifilight.0.192_168_1_50.trans', { val: 45, ack: false })).to.not.throw();
         expect(h.setCalls).to.deep.include({ id: 'trans', val: 45 });
+        expect(h.setStateCalls).to.deep.include({ id: '192_168_1_50.trans', val: 45, ack: true });
         expect(h.getUpdateCalls()).to.be.greaterThan(0);
 
         await h.unload();
@@ -163,7 +181,6 @@ describe('stateChange trans and runJsonProgram crashes', () => {
         const h = createHarness();
         await h.boot();
         h.sockets[0].emit('connect');
-        // Clear any initial timers before triggering command
         timers.clear();
 
         h.stateChange('wifilight.0.192_168_1_50.command', {

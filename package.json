@@ -58,7 +58,7 @@
     "main.js"
   ],
   "scripts": {
-    "test:unit": "mocha test/unit --exit",
+    "test:unit": "mocha test/unit/*.test.js --exit",
     "test:package": "mocha test/package --exit",
     "test:integration": "mocha test/integration --exit",
     "test:legacy": "mocha test/legacy --exit",
