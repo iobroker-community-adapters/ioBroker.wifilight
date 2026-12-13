@@ -10,8 +10,9 @@ class FakeSocket extends EventEmitter {
     destroy() {}
 }
 
-function runCreateDeviceWithExisting(existingObjects, configName) {
+function runCreateDeviceWithExisting(existingObjects, configName, extendError = null) {
     const extendCalls = [];
+    const debugLogs = [];
     let adapterOptions = null;
 
     const fakeAdapter = {
@@ -29,12 +30,13 @@ function runCreateDeviceWithExisting(existingObjects, configName) {
                 },
             ],
         },
-        log: { warn: () => {}, debug: () => {}, error: () => {} },
+        log: { warn: () => {}, debug: msg => debugLogs.push(msg), error: () => {} },
         getForeignState: (_id, cb) => cb(null, { val: '2.0.3' }),
         getDevicesAsync: async () => [],
         subscribeStates: () => {},
-        extendObject: (id, obj) => {
+        extendObject: (id, obj, cb) => {
             extendCalls.push({ id, obj });
+            cb && cb(extendError);
         },
     };
 
@@ -70,6 +72,7 @@ function runCreateDeviceWithExisting(existingObjects, configName) {
 
     return {
         extendCalls,
+        debugLogs,
         async boot() {
             adapterOptions.ready();
             await new Promise(resolve => setImmediate(resolve));
@@ -118,6 +121,22 @@ describe('device name synchronization from config (#459)', () => {
 
         expect(h.extendCalls).to.have.lengthOf(0);
         expect(objects['192_168_1_50'].common.name).to.equal('Manually Renamed In Objects');
+
+        await h.unload();
+    });
+
+    it('logs debug message when adapter.extendObject returns an error', async () => {
+        const objects = {
+            '192_168_1_50': {
+                common: { name: 'Old Light Name' },
+                native: { type: 'LD382A', intervall: 30, configName: 'Old Light Name' },
+            },
+        };
+        const h = runCreateDeviceWithExisting(objects, 'Kitchen Light', new Error('db write failed'));
+        await h.boot();
+
+        expect(h.extendCalls).to.have.lengthOf(1);
+        expect(h.debugLogs.some(msg => msg.includes('192_168_1_50') && msg.includes('db write failed'))).to.equal(true);
 
         await h.unload();
     });

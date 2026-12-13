@@ -379,16 +379,24 @@ class WifiLight {
         });
 
         const deviceId = this.dev.getFullId();
-        const existingDevice = devices.get ? devices.get(deviceId) : devices.objects?.[deviceId];
+        const existingDevice = devices.get(deviceId);
         if (existingDevice && this.config.name && existingDevice.native?.configName !== this.config.name) {
             existingDevice.common = existingDevice.common || {};
             existingDevice.common.name = this.config.name;
             existingDevice.native = existingDevice.native || {};
             existingDevice.native.configName = this.config.name;
-            adapter.extendObject?.(deviceId, {
-                common: { name: this.config.name },
-                native: { configName: this.config.name },
-            });
+            adapter.extendObject(
+                deviceId,
+                {
+                    common: { name: this.config.name },
+                    native: { configName: this.config.name },
+                },
+                err => {
+                    if (err) {
+                        adapter.log.debug(`Cannot update device name for ${deviceId}: ${err}`);
+                    }
+                },
+            );
         }
 
         if (this.zone !== undefined) {
