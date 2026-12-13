@@ -1025,7 +1025,12 @@ class WifiLight {
         this.dataBuffer.pos += data.length;
 
         while (this.dataBuffer.pos >= this.cmds.responseLen || this.dataBuffer.pos >= this.cmds.responseLen2) {
-            const [lengthRead, states] = this.cmds.decodeResponse(this.dataBuffer);
+            const [lengthRead, states] = this.cmds.decodeResponse(this.dataBuffer, this.dataBuffer.pos);
+            if (lengthRead <= 0) {
+                this.dataBuffer.copyWithin(0, 1, this.dataBuffer.pos);
+                this.dataBuffer.pos -= 1;
+                continue;
+            }
             if (lengthRead > this.dataBuffer.pos) {
                 break;
             }
@@ -1033,7 +1038,7 @@ class WifiLight {
             this.dataBuffer.copyWithin(0, lengthRead, this.dataBuffer.pos);
             this.dataBuffer.pos -= lengthRead;
             if (!states) {
-                break;
+                continue;
             }
             this.states = states;
             this.log(`onData: ${JSON.stringify(this.states)}`);

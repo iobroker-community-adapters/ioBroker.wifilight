@@ -166,4 +166,54 @@ describe('onData framing, LW12, CDevice.set and MiLightRGB._bri', () => {
         expect(cmd.slice(4, 7)).to.deep.equal(MiLightRGB.briUp);
         expect(cmd.every(n => typeof n === 'number')).to.equal(true);
     });
+
+    it('recovers from unrecognized ff ff / garbage bytes without RangeError (#483)', async () => {
+        const h = createDeviceHarness('LD382A');
+        await h.boot();
+        const socket = h.sockets[0];
+        socket.emit('connect');
+
+        socket.emit('data', Buffer.from([0x81, 0x04, 0x23, 0x61, 0x21, 0x1d, 0, 0, 0, 0, 0, 0, 0, 0]));
+        expect(h.setCalls.filter(c => c.id === 'on').pop()).to.deep.equal({ id: 'on', val: true });
+
+        expect(() => {
+            socket.emit('data', Buffer.from([0xff, 0xff]));
+            socket.emit('data', Buffer.from([0xff, 0xff, 0x03, 0x00, 0x00, 0x46]));
+        }).to.not.throw();
+
+        socket.emit('data', Buffer.from([0x81, 0x04, 0x24, 0x61, 0x21, 0x1d, 77, 0, 0, 0, 0, 0, 0, 0]));
+        expect(h.setCalls.filter(c => c.id === 'r').pop()).to.deep.equal({ id: 'r', val: 77 });
+        expect(h.setCalls.filter(c => c.id === 'on').pop()).to.deep.equal({ id: 'on', val: false });
+
+        await h.unload();
+    });
+
+    it('consumes 31-byte MagicHome v2 b0 b1 b2 b3 frames (single and split) before decoding 14-byte LD686 status (#475)', async () => {
+        const h = createDeviceHarness('LD686');
+        await h.boot();
+        const socket = h.sockets[0];
+        socket.emit('connect');
+
+        const v2Frame = Buffer.from([
+            0xb0, 0xb1, 0xb2, 0xb3, 0x00, 0x02, 0x02, 0x3f, 0x00, 0x14, 0xea, 0x81, 0x04, 0x00, 0x35, 0x0a, 0x23, 0x61,
+            0x01, 0x50, 0xf0, 0xb4, 0x64, 0x64, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0c,
+        ]);
+        const statusFrame = Buffer.from([
+            0x81, 0x35, 0x23, 0x61, 0x10, 0x50, 0xff, 0x00, 0x00, 0x00, 0x0a, 0x00, 0xf0, 0x93,
+        ]);
+
+        // Single-chunk v2 frame must not trigger bogus state updates from embedded 0x81
+        socket.emit('data', v2Frame);
+        expect(h.setCalls.filter(c => c.id !== 'reachable')).to.have.lengthOf(0);
+
+        // Split v2 frame followed immediately by status frame
+        socket.emit('data', v2Frame.subarray(0, 6));
+        expect(h.setCalls.filter(c => c.id !== 'reachable')).to.have.lengthOf(0);
+        socket.emit('data', Buffer.concat([v2Frame.subarray(6), statusFrame]));
+
+        expect(h.setCalls.filter(c => c.id === 'on').pop()).to.deep.equal({ id: 'on', val: true });
+        expect(h.setCalls.filter(c => c.id === 'r').pop()).to.deep.equal({ id: 'r', val: 255 });
+
+        await h.unload();
+    });
 });
