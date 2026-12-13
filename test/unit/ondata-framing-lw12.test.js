@@ -85,6 +85,7 @@ function createDeviceHarness(deviceType) {
                 invalidate: () => {},
                 objects,
                 list,
+                get: id => objects[id],
                 has: id => Object.prototype.hasOwnProperty.call(objects, id),
                 setState: () => {},
                 getObjectEx: id => objects[id],
@@ -232,6 +233,47 @@ describe('onData framing, LW12, CDevice.set and MiLightRGB._bri', () => {
 
         expect(h.setCalls.filter(c => c.id === 'on').pop()).to.deep.equal({ id: 'on', val: true });
         expect(h.setCalls.filter(c => c.id === 'r').pop()).to.deep.equal({ id: 'r', val: 123 });
+
+        await h.unload();
+    });
+
+    it('grows dataBuffer dynamically for >200-byte MagicHome v2 frames and decodes following status', async () => {
+        const h = createDeviceHarness('LD686');
+        await h.boot();
+        const socket = h.sockets[0];
+        socket.emit('connect');
+
+        const payloadLen = 250;
+        const v2Header = Buffer.from([
+            0xb0,
+            0xb1,
+            0xb2,
+            0xb3,
+            0x00,
+            0x02,
+            0x02,
+            0x3f,
+            (payloadLen >> 8) & 0xff,
+            payloadLen & 0xff,
+        ]);
+        const v2Payload = Buffer.alloc(payloadLen, 0x00);
+        // Embed 0x81 inside payload to ensure inner bytes are not decoded as a status frame
+        v2Payload[10] = 0x81;
+        const v2Frame = Buffer.concat([v2Header, v2Payload, Buffer.from([0x0c])]);
+        const statusFrame = Buffer.from([
+            0x81, 0x35, 0x23, 0x61, 0x10, 0x50, 88, 0x00, 0x00, 0x00, 0x0a, 0x00, 0xf0, 0x93,
+        ]);
+
+        // Split across chunks exceeding initial 200-byte dataBuffer capacity (261-byte v2 frame + 14-byte status)
+        socket.emit('data', v2Frame.subarray(0, 120));
+        expect(h.setCalls.filter(c => c.id !== 'reachable' && c.id !== 'unreachable')).to.have.lengthOf(0);
+
+        expect(() => {
+            socket.emit('data', Buffer.concat([v2Frame.subarray(120), statusFrame]));
+        }).to.not.throw();
+
+        expect(h.setCalls.filter(c => c.id === 'on').pop()).to.deep.equal({ id: 'on', val: true });
+        expect(h.setCalls.filter(c => c.id === 'r').pop()).to.deep.equal({ id: 'r', val: 88 });
 
         await h.unload();
     });
