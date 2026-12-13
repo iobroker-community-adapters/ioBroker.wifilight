@@ -207,4 +207,37 @@ describe('stateChange trans and runJsonProgram crashes', () => {
         await h.unload();
         expect(timers.size).to.equal(0);
     });
+
+    it('cancels pending doItTimeout when stopRunningProgram is triggered by another stateChange', async () => {
+        const h = createHarness();
+        await h.boot();
+        h.sockets[0].emit('connect');
+        timers.clear();
+
+        h.stateChange('wifilight.0.192_168_1_50.command', {
+            val: 'p:[{r:10,g:20,b:30,x:5},{r:40,g:50,b:60,x:5}]',
+            ack: false,
+        });
+
+        const startEntry = Array.from(timers.entries()).find(([, t]) => t.delay === 10);
+        expect(startEntry).to.not.equal(undefined);
+        timers.delete(startEntry[0]);
+        startEntry[1].fn(...startEntry[1].args);
+
+        const prgEntry = Array.from(timers.entries()).find(([, t]) => t.delay === 60);
+        expect(prgEntry).to.not.equal(undefined);
+        timers.delete(prgEntry[0]);
+
+        // Schedule self.doItTimeout (queue non-empty -> delay = queue.length * 2)
+        const idsBefore = new Set(timers.keys());
+        prgEntry[1].fn(...prgEntry[1].args);
+        const doItEntry = Array.from(timers.entries()).find(([id]) => !idsBefore.has(id));
+        expect(doItEntry).to.not.equal(undefined);
+
+        // Another stateChange triggers stopRunningProgram() and must clear doItTimeout
+        h.stateChange('wifilight.0.192_168_1_50.on', { val: false, ack: false });
+        expect(timers.has(doItEntry[0])).to.equal(false);
+
+        await h.unload();
+    });
 });
