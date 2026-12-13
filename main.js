@@ -304,8 +304,9 @@ function onStateChange(id, state) {
     device.onStateChange(channelName, stateName, state.val);
 }
 
-function startAdapter() {
+function startAdapter(options) {
     adapter = utils.Adapter({
+        ...options,
         name: 'wifilight',
         message: obj => onMessage(obj),
         objectChange: (id, obj) => id && !obj && devices?.removeWithoutNameSpace(id),
