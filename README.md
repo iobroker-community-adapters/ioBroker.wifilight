@@ -28,7 +28,9 @@ Control Wi-Fi lighting controllers on your local network. The current developmen
 
 ### Choosing a Wi-Fi LED controller
 
-When the model number is missing, check which app the product listing recommends for setup. Support for the **Magic Home** or [<img src="docs/magic-home-pro.jpg" width="24" height="24" alt=""> **Magic Home Pro**](https://apps.apple.com/app/id1187808229) app is a useful clue, but firmware and local protocols vary. App support alone does not guarantee compatibility with this adapter.
+When the model number is missing, check which app the product listing recommends for setup. Support for the **Magic Home** or **Magic Home Pro** app is a useful clue, but firmware and local protocols vary. App support alone does not guarantee compatibility with this adapter.
+
+<img src="docs/magic-home-pro.png" width="40" alt=""> **Magic Home Pro** · [Google Play (Android)](https://play.google.com/store/apps/details?id=com.zengge.wifi) · [App Store (iOS)](https://apps.apple.com/app/id1187808229)
 
 <img src="docs/magic-home-controller.png" width="420" alt="Example of a 12–24 V Wi-Fi RGB LED controller">
 
