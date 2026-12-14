@@ -26,6 +26,14 @@ Control Wi-Fi lighting controllers on your local network. The current developmen
 | LW12, LD382, LD382A, LD686, UFO | 5577 |
 | MiLight, MiLightRGB, MiLightW | 8899 |
 
+### Choosing a Wi-Fi LED controller
+
+When the model number is missing, check which app the product listing recommends for setup. Support for the **Magic Home** or **Magic Home Pro** app is a useful clue, but firmware and local protocols vary. App support alone does not guarantee compatibility with this adapter.
+
+<img src="docs/magic-home-controller.png" width="420" alt="Example of a 12–24 V Wi-Fi RGB LED controller">
+
+*Example of a Wi-Fi RGB controller. This specific model has not been tested with the adapter.*
+
 ## Controlling a light
 
 Available states depend on the controller. To try a single change, write `true` to `on`, then set `bri` to `50`. When sending commands from scripts, use `ack: false`.
