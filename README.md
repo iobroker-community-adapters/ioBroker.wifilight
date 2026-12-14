@@ -53,10 +53,10 @@ For example, `red = 0`, blue and green will stay unchanged.
 -->
 
 ### **WORK IN PROGRESS**
+- (reloxx13) Updated adapter-core and development dependencies and removed obsolete translation files.
 - (copilot) Adapter requires node.js >= 22.19.0 now
 - (copilot) Adapter requires admin >= 7.7.22 now
 - (copilot) Adapter requires js-controller >= 6.0.11 now
-- (copilot) Adapter requires admin >= 7.6.17 now
 
 ### 2.0.3 (2025-01-29)
 * (bluefox) Trying to reconnect after the EHOSTUNREACH error code
@@ -118,7 +118,7 @@ For example, `red = 0`, blue and green will stay unchanged.
 ## License
 The MIT License (MIT)
 
-Copyright (c) 2024-2026 iobroker-community-adapters <iobroker-community-adapters@gmx.de>
+Copyright (c) 2024-2026 iobroker-community-adapters <iobroker-community-adapters@gmx.de>  
 Copyright (c) 2020-2022 ioBroker Community Developers, 2019-2020 soef <soef@gmx.net>, 
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
