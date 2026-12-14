@@ -53,10 +53,17 @@ For example, `red = 0`, blue and green will stay unchanged.
 -->
 
 ### **WORK IN PROGRESS**
+- (reloxx13) Added an `unreachable` indicator for devices that report reachability (#623).
+- (reloxx13) Device names now follow changes to the adapter configuration (#622).
+- (reloxx13) Fixed UDP error handling and broadcast timing during device discovery (#621).
+- (reloxx13) Fixed crashes when changing `trans` or running JSON programs (#620).
+- (reloxx13) Fixed split TCP frames, malformed MagicHome v2 messages and LW12/MiLightRGB handling (#619).
+- (reloxx13) Added automatic reconnection with backoff after temporary socket errors or unexpected disconnects (#618).
+- (reloxx13) Fixed startup in compact mode (#617).
+- (reloxx13) Updated release tooling and dependencies, removed the unused translation dictionary and verified Node.js 22, 24 and 26 support (#630, #631, #632).
 - (copilot) Adapter requires node.js >= 22.19.0 now
 - (copilot) Adapter requires admin >= 7.7.22 now
 - (copilot) Adapter requires js-controller >= 6.0.11 now
-- (copilot) Adapter requires admin >= 7.6.17 now
 
 ### 2.0.3 (2025-01-29)
 * (bluefox) Trying to reconnect after the EHOSTUNREACH error code
@@ -118,7 +125,7 @@ For example, `red = 0`, blue and green will stay unchanged.
 ## License
 The MIT License (MIT)
 
-Copyright (c) 2024-2026 iobroker-community-adapters <iobroker-community-adapters@gmx.de>
+Copyright (c) 2024-2026 iobroker-community-adapters <iobroker-community-adapters@gmx.de>  
 Copyright (c) 2020-2022 ioBroker Community Developers, 2019-2020 soef <soef@gmx.net>, 
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
