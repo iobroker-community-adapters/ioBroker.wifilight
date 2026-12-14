@@ -38,6 +38,8 @@ function createHarness() {
 
     const fakeAdapter = {
         namespace: 'wifilight.0',
+        setTimeout,
+        clearTimeout,
         common: { loglevel: 'info' },
         ioPack: { common: { version: '2.0.3' } },
         config: {

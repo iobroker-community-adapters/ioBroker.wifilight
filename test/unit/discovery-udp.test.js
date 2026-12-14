@@ -100,12 +100,26 @@ describe('discovery UDP error handling and broadcast ordering', () => {
         return { discovery, sockets };
     }
 
+    it('closes discovery on unload without starting another scan', () => {
+        const { discovery, sockets } = createDiscovery();
+        const controller = new AbortController();
+        discovery.scanForAllDevices(global, controller.signal, null, () => expect.fail('unexpected result'));
+        sockets[0].emit('listening');
+        controller.abort();
+        sockets[0].emit('listening');
+        expect(sockets).to.have.lengthOf(1);
+        expect(sockets[0].closed).to.equal(true);
+        expect(timers.size + intervals.size).to.equal(0);
+    });
+
     it('handles synchronous EADDRINUSE on bind without dangling timers and continues to MiLight scan', () => {
         const { discovery, sockets } = createDiscovery({ failFirstBindSync: true });
         let finalResult = null;
 
         expect(() =>
             discovery.scanForAllDevices(
+                global,
+                new AbortController().signal,
                 () => true,
                 res => {
                     finalResult = res;
@@ -135,6 +149,8 @@ describe('discovery UDP error handling and broadcast ordering', () => {
         let finalResult = null;
 
         discovery.scanForAllDevices(
+            global,
+            new AbortController().signal,
             () => true,
             res => {
                 finalResult = res;
