@@ -434,7 +434,8 @@ class WifiLight {
         let co;
         switch (stateName) {
             case usedStateNames.transition.n:
-                this.dev.setraw(usedStateNames.transition.n, val);
+                this.dev.set(usedStateNames.transition.n, val);
+                this.dev.update();
                 break;
             case 'onTime':
                 this.onTime(channel, val);
@@ -529,7 +530,7 @@ class WifiLight {
                     return;
                 }
                 if (colors.p) {
-                    setTimeout(this.runJsonProgram.bind(this), 10, channel, colors.p);
+                    this.prgTimer.set(() => this.runJsonProgram(channel, colors.p), 10);
                     return;
                 }
                 if (colors.h) {
@@ -579,6 +580,10 @@ class WifiLight {
     }
 
     stopRunningProgram() {
+        if (this.doItTimeout) {
+            clearTimeout(this.doItTimeout);
+            this.doItTimeout = null;
+        }
         this.prgTimer.clear();
         this.refreshPaused = 0;
         this.clearQueue();
@@ -589,14 +594,18 @@ class WifiLight {
         // eslint-disable-next-line @typescript-eslint/no-this-alias
         const self = this;
         const lastCo = { red: self.states.red, green: self.states.green, blue: self.states.blue };
+        if (this.doItTimeout) {
+            clearTimeout(this.doItTimeout);
+            this.doItTimeout = null;
+        }
         this.prgTimer.clear();
         self.clearQueue();
 
         function doIt() {
             if (self.queue.length > 0) {
-                this.doItTimeout && clearTimeout(this.doItTimeout);
-                this.doItTimeout = setTimeout(() => {
-                    this.doItTimeout = null;
+                self.doItTimeout && clearTimeout(self.doItTimeout);
+                self.doItTimeout = setTimeout(() => {
+                    self.doItTimeout = null;
                     doIt();
                 }, self.queue.length * 2);
                 return;
