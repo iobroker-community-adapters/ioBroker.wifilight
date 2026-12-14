@@ -178,6 +178,24 @@ describe('stateChange trans and runJsonProgram crashes', () => {
         await h.unload();
     });
 
+    it('cancels a pending program start on a newer command or unload', async () => {
+        const h = createHarness();
+        await h.boot();
+        h.sockets[0].emit('connect');
+        timers.clear();
+
+        const start = () => h.stateChange('wifilight.0.192_168_1_50.command', { val: 'p:[{r:10,x:5}]', ack: false });
+        start();
+        const pending = Array.from(timers.entries()).find(([, t]) => t.delay === 10);
+        expect(pending).to.not.equal(undefined);
+        h.stateChange('wifilight.0.192_168_1_50.trans', { val: 45, ack: false });
+        expect(timers.has(pending[0])).to.equal(false);
+
+        start();
+        await h.unload();
+        expect(timers.size).to.equal(0);
+    });
+
     it('reschedules runJsonProgram via self.doItTimeout when queue is non-empty and clears on unload', async () => {
         const h = createHarness();
         await h.boot();
