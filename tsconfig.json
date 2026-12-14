@@ -1,0 +1,13 @@
+{
+    "compilerOptions": {
+        "target": "ES2022",
+        "module": "Node16",
+        "allowJs": true,
+        "checkJs": true,
+        "strict": false,
+        "types": ["node"],
+        "noEmit": true,
+        "skipLibCheck": true
+    },
+    "include": ["main.js", "lib/**/*.js"]
+}

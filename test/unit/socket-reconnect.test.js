@@ -29,6 +29,7 @@ class FakeSocket extends EventEmitter {
 
 function createHarness({ deviceType = 'LD382A', deferUpdate = false } = {}) {
     const sockets = [];
+    const udpSockets = [];
     const logs = { warn: [], debug: [], error: [] };
     const setCalls = [];
     const pendingUpdateCallbacks = [];
@@ -43,6 +44,8 @@ function createHarness({ deviceType = 'LD382A', deferUpdate = false } = {}) {
 
     const fakeAdapter = {
         namespace: 'wifilight.0',
+        setTimeout,
+        clearTimeout,
         ioPack: { common: { version: '2.0.3' } },
         config: {
             devices: [
@@ -66,6 +69,16 @@ function createHarness({ deviceType = 'LD382A', deferUpdate = false } = {}) {
     };
 
     const startAdapter = proxyquire('../../main', {
+        'node:dgram': {
+            '@noCallThru': true,
+            createSocket() {
+                const socket = new EventEmitter();
+                socket.send = (...args) => args.at(-1)();
+                socket.close = () => (socket.closed = true);
+                udpSockets.push(socket);
+                return socket;
+            },
+        },
         'node:net': {
             '@noCallThru': true,
             Socket: TrackedSocket,
@@ -100,6 +113,7 @@ function createHarness({ deviceType = 'LD382A', deferUpdate = false } = {}) {
                     return '192_168_1_50';
                 }
                 createNew() {}
+                get() {}
                 set(id, val) {
                     setCalls.push({ id, val });
                 }
@@ -112,6 +126,8 @@ function createHarness({ deviceType = 'LD382A', deferUpdate = false } = {}) {
 
     return {
         sockets,
+        udpSockets,
+        turnOn: () => adapterOptions.stateChange('wifilight.0.192_168_1_50.on', { val: true, ack: false }),
         logs,
         setCalls,
         pendingUpdateCallbacks,
@@ -243,6 +259,18 @@ describe('WifiLight socket reconnect handling', () => {
 
         expect(timers.size).to.equal(0);
         expect(hDeferred.sockets).to.have.lengthOf(0);
+    });
+
+    it('closes the MiLight UDP socket and clears pending writes on unload', async () => {
+        const h = createHarness({ deviceType: 'MiLight' });
+        await h.boot();
+        h.sockets.at(-1).emit('connect');
+        h.turnOn();
+        expect(h.udpSockets).to.have.lengthOf(1);
+        expect(timers.size).to.be.greaterThan(0);
+        await h.unload();
+        expect(h.udpSockets[0].closed).to.equal(true);
+        expect(timers.size).to.equal(0);
     });
 
     it('does not auto-reconnect onlyConnectOnWrite (MiLight) devices', async () => {

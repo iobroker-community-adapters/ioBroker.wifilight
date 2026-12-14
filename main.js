@@ -1,4 +1,5 @@
 ﻿const net = require('node:net');
+const dgram = require('node:dgram');
 const utils = require(`@iobroker/adapter-core`);
 
 const discovery = require('./lib/discovery');
@@ -21,6 +22,7 @@ const wifi = {};
 const debug = false;
 const commands = require('./lib/devices');
 let adapter = null;
+let scans;
 
 function savePrevVersion() {
     if (!adapter?.ioPack?.common?.version) {
@@ -100,6 +102,8 @@ function onMessage(obj) {
     }
     if (obj.command === 'discovery') {
         discovery.scanForAllDevices(
+            adapter,
+            scans.signal,
             entry => {
                 const ret = !adapter.config.devices.some(e => e.ip === entry.ip);
                 if (ret) {
@@ -132,6 +136,8 @@ function onMessage(obj) {
         _devices = _devices || [];
 
         discovery.scanForAllDevices(
+            adapter,
+            scans.signal,
             entry => {
                 const ret = _devices.find(e => e.ip === entry.ip);
                 if (!ret) {
@@ -165,6 +171,7 @@ function onMessage(obj) {
 }
 
 function onUnload(callback) {
+    scans.abort();
     try {
         Object.keys(wifi).forEach(v => {
             wifi[v].close();
@@ -311,6 +318,7 @@ function onStateChange(id, state) {
 }
 
 function startAdapter(options) {
+    scans = new AbortController();
     adapter = utils.Adapter({
         ...options,
         name: 'wifilight',
@@ -339,7 +347,7 @@ class WifiLight {
         this.isClosing = false;
         this.reconnectAttempts = 0;
         this.cmds = commands[config.type];
-        this.prgTimer = new Timer();
+        this.prgTimer = new Timer(adapter);
     }
 
     run(cb) {
@@ -462,7 +470,7 @@ class WifiLight {
                 if (typeof val === 'string' && val[0] === '#') {
                     co = parseHexColors(val);
                 } else {
-                    co = this.getRGBStates(channel);
+                    co = this.getRGBStates();
                     co[stateName] = val >> 0;
                 }
                 this.color(channel, co);
@@ -555,7 +563,7 @@ class WifiLight {
                         this.states.white = 0;
                     }
                 }
-                const o = fullExtend(this.getRGBStates(channel), colors);
+                const o = fullExtend(this.getRGBStates(), colors);
                 adapter.log.debug(JSON.stringify(o));
                 if (o.x !== undefined) {
                     transitionTime = o.x >> 0;
@@ -587,7 +595,7 @@ class WifiLight {
 
     stopRunningProgram() {
         if (this.doItTimeout) {
-            clearTimeout(this.doItTimeout);
+            adapter.clearTimeout(this.doItTimeout);
             this.doItTimeout = null;
         }
         this.prgTimer.clear();
@@ -601,7 +609,7 @@ class WifiLight {
         const self = this;
         const lastCo = { red: self.states.red, green: self.states.green, blue: self.states.blue };
         if (this.doItTimeout) {
-            clearTimeout(this.doItTimeout);
+            adapter.clearTimeout(this.doItTimeout);
             this.doItTimeout = null;
         }
         this.prgTimer.clear();
@@ -609,8 +617,8 @@ class WifiLight {
 
         function doIt() {
             if (self.queue.length > 0) {
-                self.doItTimeout && clearTimeout(self.doItTimeout);
-                self.doItTimeout = setTimeout(() => {
+                self.doItTimeout && adapter.clearTimeout(self.doItTimeout);
+                self.doItTimeout = adapter.setTimeout(() => {
                     self.doItTimeout = null;
                     doIt();
                 }, self.queue.length * 2);
@@ -674,7 +682,7 @@ class WifiLight {
 
         this.destroyClient();
 
-        this.reconnectTimeout = setTimeout(
+        this.reconnectTimeout = adapter.setTimeout(
             () => {
                 this.reconnectTimeout = null;
                 if (!this.isClosing) {
@@ -725,10 +733,11 @@ class WifiLight {
                 return;
             }
             this.setOnline(false);
+            const code = /** @type {NodeJS.ErrnoException} */ (error).code;
             if (!this.isClosing && !this.USE_SOCKET_ONCE) {
-                this.scheduleReconnect(`onError: ${error.code} ${error.message}`);
+                this.scheduleReconnect(`onError: ${code} ${error.message}`);
             } else {
-                adapter.log.error(`[${this.config.ip}] onError: ${error.code} ${error.message}`);
+                adapter.log.error(`[${this.config.ip}] onError: ${code} ${error.message}`);
             }
         });
 
@@ -751,32 +760,32 @@ class WifiLight {
 
     destroyClient() {
         if (this.updateTimer) {
-            clearTimeout(this.updateTimer);
+            adapter.clearTimeout(this.updateTimer);
             this.updateTimer = null;
         }
 
         if (this.doItTimeout) {
-            clearTimeout(this.doItTimeout);
+            adapter.clearTimeout(this.doItTimeout);
             this.doItTimeout = null;
         }
 
         if (this.writeTimeout) {
-            clearTimeout(this.writeTimeout);
+            adapter.clearTimeout(this.writeTimeout);
             this.writeTimeout = null;
         }
 
         if (this.writeTimer) {
-            clearTimeout(this.writeTimer);
+            adapter.clearTimeout(this.writeTimer);
             this.writeTimer = null;
         }
 
         if (this.onTimerObject) {
-            clearTimeout(this.onTimerObject);
+            adapter.clearTimeout(this.onTimerObject);
             this.onTimerObject = null;
         }
 
         if (this.reconnectTimeout) {
-            clearTimeout(this.reconnectTimeout);
+            adapter.clearTimeout(this.reconnectTimeout);
             this.reconnectTimeout = null;
         }
 
@@ -832,7 +841,7 @@ class WifiLight {
         this.refresh();
 
         if (this.config.pollIntervall > 0) {
-            this.updateTimer = setTimeout(() => this.runUpdateTimer(), this.config.pollIntervall * 1000);
+            this.updateTimer = adapter.setTimeout(() => this.runUpdateTimer(), this.config.pollIntervall * 1000);
         }
     }
 
@@ -976,7 +985,7 @@ class WifiLight {
             this.queue.shift();
         } while (this.queue.length);
 
-        this.write(akt.channel, akt.cmd, () => (this.writeTimeout = setTimeout(() => this.exec(), akt.delay)));
+        this.write(akt.channel, akt.cmd, () => (this.writeTimeout = adapter.setTimeout(() => this.exec(), akt.delay)));
 
         akt.inProcess = 1;
     }
@@ -1035,15 +1044,14 @@ class WifiLight {
     }
 
     ct(channel, temp, transitionTime) {
-        let co = ct2rgb(temp);
+        const co = ct2rgb(temp);
         const hsv = rgb2hsv(co);
         // hsv.v = this.get(channel, 'bri').val;
         const v = this.get(channel, 'bri').val;
         if (v) {
             hsv.v = v;
         }
-        co = hsv2rgb(hsv);
-        this.fade(channel, co, transitionTime);
+        this.fade(channel, hsv2rgb(hsv), transitionTime);
     }
 
     getRGBStates(/* channel */) {
@@ -1056,16 +1064,14 @@ class WifiLight {
     }
 
     bri(channel, bri, transitionTime) {
-        let co = this.getRGBStates(channel);
-        const hsv = rgb2hsv(co);
+        const hsv = rgb2hsv(this.getRGBStates());
         hsv.v = Math.max(Math.min(bri, 100), 0);
-        co = hsv2rgb(hsv);
-        this.fade(channel, co, transitionTime);
+        this.fade(channel, hsv2rgb(hsv), transitionTime);
     }
 
     onTime(channel, val) {
         if (this.onTimerObject) {
-            clearTimeout(this.onTimerObject);
+            adapter.clearTimeout(this.onTimerObject);
             this.onTimerObject = null;
         }
         let timeout = val >> 0;
@@ -1076,7 +1082,13 @@ class WifiLight {
             cmd = ar.join(';');
         }
         if (timeout && timeout > 0) {
-            this.onTimerObject = setTimeout(this.onStateChange.bind(this), timeout * 100, channel, 'command', cmd);
+            this.onTimerObject = adapter.setTimeout(
+                this.onStateChange.bind(this),
+                timeout * 100,
+                channel,
+                'command',
+                cmd,
+            );
         }
     }
 
@@ -1159,31 +1171,40 @@ class MiLight extends WifiLight {
         this.isOnline = null;
     }
 
+    destroyClient() {
+        super.destroyClient();
+        this.udpClient?.close();
+        this.udpClient = null;
+    }
+
     // writeUdp
     _write(data, cb) {
-        if (!this.client) {
-            const dgram = require('node:dgram');
-            this.client = dgram.createSocket('udp4');
-            this.client.on('listening', error => {
-                if (error) {
-                    return cb && cb(error);
+        if (!this.udpClient) {
+            this.udpClient = dgram.createSocket('udp4');
+            this.udpClient.on('listening', () => {
+                if (!this.udpClient) {
+                    return;
                 }
                 if (this.config.ip === '255.255.255.255') {
-                    this.client.setBroadcast(true);
+                    this.udpClient.setBroadcast(true);
                 }
             });
-            this.client.on('message', (/* data, rInfo */) => {});
-            this.client.on('error', (/* error */) => {});
-            this.client.on('close', (/* error */) => {
-                this.client = null;
-                adapter.log.debug('UDP socked closed');
-            });
+            this.udpClient.on('message', (/* data, rInfo */) => {});
+            this.udpClient.on('error', (/* error */) => {});
         }
 
-        this.client.send(data, 0, data.length, this.config.port, this.config.ip, (/* error, bytes */) => {
-            this.writeTimer = setTimeout(() => {
+        const socket = this.udpClient;
+        socket.send(data, 0, data.length, this.config.port, this.config.ip, (/* error, bytes */) => {
+            if (this.isClosing || this.udpClient !== socket) {
+                return;
+            }
+            if (this.writeTimer) {
+                adapter.clearTimeout(this.writeTimer);
+            }
+            this.writeTimer = adapter.setTimeout(() => {
                 this.writeTimer = null;
-                this?.client?.close();
+                this.udpClient = null;
+                socket.close();
             }, 2000);
             cb && cb();
         });
@@ -1335,7 +1356,7 @@ async function main() {
 }
 
 // If started as allInOne mode => return function to create instance
-if (module.parent) {
+if (require.main !== module) {
     module.exports = startAdapter;
 } else {
     // or start the instance directly
