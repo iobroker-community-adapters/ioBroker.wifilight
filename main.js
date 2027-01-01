@@ -845,6 +845,10 @@ class WifiLight {
             return;
         }
 
+        if (this.refreshPaused) {
+            this.lastDataAt = Date.now();
+        }
+
         if (
             this.config.pollIntervall > 0 &&
             this.cmds.statusRequest &&

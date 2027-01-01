@@ -98,6 +98,7 @@ function createHarness({ deviceType = 'LD382A', deferUpdate = false, pollInterva
         './lib/dontBeSoSoef': {
             devices: {
                 init: (_adapter, cb) => cb && cb(),
+                invalidate: () => {},
                 update: cb => {
                     if (!cb) {
                         return;
@@ -133,6 +134,7 @@ function createHarness({ deviceType = 'LD382A', deferUpdate = false, pollInterva
         sockets,
         udpSockets,
         turnOn: () => adapterOptions.stateChange('wifilight.0.192_168_1_50.on', { val: true, ack: false }),
+        sendCommand: val => adapterOptions.stateChange('wifilight.0.192_168_1_50.command', { val, ack: false }),
         logs,
         setCalls,
         pendingUpdateCallbacks,
@@ -375,6 +377,49 @@ describe('WifiLight socket reconnect handling', () => {
             expect(pollTimer).to.not.equal(undefined);
             timers.delete(pollTimer[0]);
             pollTimer[1].fn(...pollTimer[1].args);
+
+            expect(socket1.destroyed).to.equal(false);
+            expect(h.logs.warn).to.have.lengthOf(0);
+        } finally {
+            Date.now = origDateNow;
+        }
+    });
+
+    it('keeps socket open when polling resumes after a paused JSON program exceeds the stale threshold', async () => {
+        const origDateNow = Date.now;
+        let now = 3_000_000;
+        Date.now = () => now;
+        try {
+            const h = createHarness({ pollIntervall: 30 });
+            await h.boot();
+            const socket1 = h.sockets[0];
+            socket1.emit('connect');
+
+            // Start a JSON program (sets refreshPaused = true)
+            const beforeIds = new Set(timers.keys());
+            h.sendCommand('{p:[{r:255,g:0,b:0,x:100}]}');
+            const startPrgTimer = [...timers.entries()].find(([id, t]) => !beforeIds.has(id) && t.delay === 10);
+            expect(startPrgTimer).to.not.equal(undefined);
+            timers.delete(startPrgTimer[0]);
+            startPrgTimer[1].fn(...startPrgTimer[1].args);
+
+            // Advance 90s (> 75s stale threshold) while polling is paused
+            for (let i = 0; i < 3; i++) {
+                now += 30_000;
+                const pollTimer = [...timers.entries()].find(([, t]) => t.delay === 30000);
+                expect(pollTimer).to.not.equal(undefined);
+                timers.delete(pollTimer[0]);
+                pollTimer[1].fn(...pollTimer[1].args);
+                expect(socket1.destroyed).to.equal(false);
+            }
+
+            // Stop the program (resets refreshPaused = 0) and run the next poll
+            h.turnOn();
+            now += 30_000;
+            const resumePoll = [...timers.entries()].find(([, t]) => t.delay === 30000);
+            expect(resumePoll).to.not.equal(undefined);
+            timers.delete(resumePoll[0]);
+            resumePoll[1].fn(...resumePoll[1].args);
 
             expect(socket1.destroyed).to.equal(false);
             expect(h.logs.warn).to.have.lengthOf(0);
