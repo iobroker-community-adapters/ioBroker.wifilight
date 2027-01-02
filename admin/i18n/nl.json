@@ -1,8 +1,9 @@
 {
-    "Cannot find any device": "Kan geen enkel apparaat vinden",
-    "Discover devices": "Ontdek apparaten",
+    "Cannot find any device": "Geen nieuwe apparaten gevonden",
+    "Discover devices": "Apparaten zoeken",
     "IP Address": "IP-adres",
     "Type": "Type",
-    "Port": "Haven",
-    "Poll interval (sec)": "Poll-interval (sec)"
+    "Port": "Poort",
+    "Poll interval (sec)": "Opvraaginterval (s)",
+    "Name": "Naam"
 }
