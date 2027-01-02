@@ -745,6 +745,12 @@ class WifiLight {
             if (this.client !== client) {
                 return;
             }
+            if (typeof client.setKeepAlive === 'function') {
+                const keepAliveMs =
+                    this.config.pollIntervall > 0 ? Math.max(15000, this.config.pollIntervall * 1000) : 60000;
+                client.setKeepAlive(true, keepAliveMs);
+            }
+            this.lastDataAt = Date.now();
             this.reconnectAttempts = 0;
             this.log(`${this.config.ip} connected`);
             this.setOnline(true);
@@ -759,6 +765,7 @@ class WifiLight {
     }
 
     destroyClient() {
+        this.lastDataAt = 0;
         if (this.updateTimer) {
             adapter.clearTimeout(this.updateTimer);
             this.updateTimer = null;
@@ -836,6 +843,29 @@ class WifiLight {
     runUpdateTimer() {
         if (!this.cmds.decodeResponse) {
             return;
+        }
+
+        if (this.refreshPaused) {
+            this.lastDataAt = Date.now();
+        }
+
+        if (
+            this.config.pollIntervall > 0 &&
+            this.cmds.statusRequest &&
+            !this.refreshPaused &&
+            this.client &&
+            this.lastDataAt
+        ) {
+            const staleAfterMs = Math.max(60000, this.config.pollIntervall * 2500);
+            const silentMs = Date.now() - this.lastDataAt;
+            if (silentMs >= staleAfterMs) {
+                this.setOnline(false);
+                this.log(
+                    `no status response for ${Math.round(silentMs / 1000)} sec, reconnecting ${this.config.ip}:${this.config.port}`,
+                );
+                this.scheduleReconnect('status response timed out');
+                return;
+            }
         }
 
         this.refresh();
@@ -1093,6 +1123,7 @@ class WifiLight {
     }
 
     onData(data) {
+        this.lastDataAt = Date.now();
         this.setOnline(true);
 
         if (adapter.common.loglevel === 'debug') {

@@ -84,6 +84,7 @@ Originally created by [soef](https://github.com/soef/ioBroker.wifilight), now ma
 ### **WORK IN PROGRESS**
 - (@Apollon77) Revised all texts and the translations
 - (copilot) Adapter requires node.js >= 22.22.2 now
+- (reloxx13) Detect half-open TCP sockets and mark devices offline when polling receives no response (#642).
 - (reloxx13) Added an `unreachable` indicator for devices that report reachability (#623).
 - (reloxx13) Device names now follow changes to the adapter configuration (#622).
 - (reloxx13) Fixed UDP error handling and broadcast timing during device discovery (#621).

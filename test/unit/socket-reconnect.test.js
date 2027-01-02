@@ -25,9 +25,13 @@ class FakeSocket extends EventEmitter {
     destroy() {
         this.destroyed = true;
     }
+
+    setKeepAlive(enable, initialDelay) {
+        this.keepAlive = { enable, initialDelay };
+    }
 }
 
-function createHarness({ deviceType = 'LD382A', deferUpdate = false } = {}) {
+function createHarness({ deviceType = 'LD382A', deferUpdate = false, pollIntervall = 0 } = {}) {
     const sockets = [];
     const udpSockets = [];
     const logs = { warn: [], debug: [], error: [] };
@@ -44,6 +48,7 @@ function createHarness({ deviceType = 'LD382A', deferUpdate = false } = {}) {
 
     const fakeAdapter = {
         namespace: 'wifilight.0',
+        common: { loglevel: 'info' },
         setTimeout,
         clearTimeout,
         ioPack: { common: { version: '2.0.3' } },
@@ -54,7 +59,7 @@ function createHarness({ deviceType = 'LD382A', deferUpdate = false } = {}) {
                     ip: '192.168.1.50',
                     port: deviceType === 'MiLight' ? 8899 : 5577,
                     name: 'TestLight',
-                    pollIntervall: 0,
+                    pollIntervall,
                 },
             ],
         },
@@ -93,6 +98,7 @@ function createHarness({ deviceType = 'LD382A', deferUpdate = false } = {}) {
         './lib/dontBeSoSoef': {
             devices: {
                 init: (_adapter, cb) => cb && cb(),
+                invalidate: () => {},
                 update: cb => {
                     if (!cb) {
                         return;
@@ -128,6 +134,7 @@ function createHarness({ deviceType = 'LD382A', deferUpdate = false } = {}) {
         sockets,
         udpSockets,
         turnOn: () => adapterOptions.stateChange('wifilight.0.192_168_1_50.on', { val: true, ack: false }),
+        sendCommand: val => adapterOptions.stateChange('wifilight.0.192_168_1_50.command', { val, ack: false }),
         logs,
         setCalls,
         pendingUpdateCallbacks,
@@ -306,5 +313,118 @@ describe('WifiLight socket reconnect handling', () => {
         h.setCalls.length = 0;
         socket2.emit('data', statusFrame);
         expect(h.setCalls).to.have.lengthOf(0);
+    });
+
+    it('marks device offline and reconnects when polling receives no response (half-open socket)', async () => {
+        const origDateNow = Date.now;
+        let now = 1_000_000;
+        Date.now = () => now;
+        try {
+            const h = createHarness({ pollIntervall: 30 });
+            await h.boot();
+            const socket1 = h.sockets[0];
+            socket1.emit('connect');
+
+            expect(socket1.keepAlive).to.deep.equal({ enable: true, initialDelay: 30000 });
+            expect(h.setCalls.at(-1)).to.deep.equal({ id: 'unreachable', val: false });
+
+            // Advance 30s with no data -> still within 75s threshold
+            now += 30_000;
+            const firstPoll = [...timers.entries()].find(([, t]) => t.delay === 30000);
+            expect(firstPoll).to.not.equal(undefined);
+            timers.delete(firstPoll[0]);
+            firstPoll[1].fn(...firstPoll[1].args);
+            expect(socket1.destroyed).to.equal(false);
+
+            // Advance to 90s with still no data -> triggers offline + reconnect
+            now += 60_000;
+            const secondPoll = [...timers.entries()].find(([, t]) => t.delay === 30000);
+            expect(secondPoll).to.not.equal(undefined);
+            timers.delete(secondPoll[0]);
+            secondPoll[1].fn(...secondPoll[1].args);
+
+            expect(socket1.destroyed).to.equal(true);
+            expect(h.setCalls.some(c => c.id === 'reachable' && c.val === false)).to.equal(true);
+            expect(h.setCalls.some(c => c.id === 'unreachable' && c.val === true)).to.equal(true);
+            expect(h.logs.warn.some(m => m.includes('status response timed out'))).to.equal(true);
+
+            const reconnectTimer = [...timers.entries()].find(([, t]) => t.delay === 5000);
+            expect(reconnectTimer).to.not.equal(undefined);
+            timers.delete(reconnectTimer[0]);
+            reconnectTimer[1].fn(...reconnectTimer[1].args);
+            expect(h.sockets).to.have.lengthOf(2);
+        } finally {
+            Date.now = origDateNow;
+        }
+    });
+
+    it('keeps device online when status responses arrive during polling', async () => {
+        const origDateNow = Date.now;
+        let now = 2_000_000;
+        Date.now = () => now;
+        try {
+            const h = createHarness({ pollIntervall: 30 });
+            await h.boot();
+            const socket1 = h.sockets[0];
+            const statusFrame = Buffer.from([0x81, 0x04, 0x23, 0x61, 0x21, 0x1d, 55, 0, 0, 0, 0, 0, 0, 0]);
+            socket1.emit('connect');
+
+            now += 60_000;
+            socket1.emit('data', statusFrame);
+
+            now += 30_000;
+            const pollTimer = [...timers.entries()].find(([, t]) => t.delay === 30000);
+            expect(pollTimer).to.not.equal(undefined);
+            timers.delete(pollTimer[0]);
+            pollTimer[1].fn(...pollTimer[1].args);
+
+            expect(socket1.destroyed).to.equal(false);
+            expect(h.logs.warn).to.have.lengthOf(0);
+        } finally {
+            Date.now = origDateNow;
+        }
+    });
+
+    it('keeps socket open when polling resumes after a paused JSON program exceeds the stale threshold', async () => {
+        const origDateNow = Date.now;
+        let now = 3_000_000;
+        Date.now = () => now;
+        try {
+            const h = createHarness({ pollIntervall: 30 });
+            await h.boot();
+            const socket1 = h.sockets[0];
+            socket1.emit('connect');
+
+            // Start a JSON program (sets refreshPaused = true)
+            const beforeIds = new Set(timers.keys());
+            h.sendCommand('{p:[{r:255,g:0,b:0,x:100}]}');
+            const startPrgTimer = [...timers.entries()].find(([id, t]) => !beforeIds.has(id) && t.delay === 10);
+            expect(startPrgTimer).to.not.equal(undefined);
+            timers.delete(startPrgTimer[0]);
+            startPrgTimer[1].fn(...startPrgTimer[1].args);
+
+            // Advance 90s (> 75s stale threshold) while polling is paused
+            for (let i = 0; i < 3; i++) {
+                now += 30_000;
+                const pollTimer = [...timers.entries()].find(([, t]) => t.delay === 30000);
+                expect(pollTimer).to.not.equal(undefined);
+                timers.delete(pollTimer[0]);
+                pollTimer[1].fn(...pollTimer[1].args);
+                expect(socket1.destroyed).to.equal(false);
+            }
+
+            // Stop the program (resets refreshPaused = 0) and run the next poll
+            h.turnOn();
+            now += 30_000;
+            const resumePoll = [...timers.entries()].find(([, t]) => t.delay === 30000);
+            expect(resumePoll).to.not.equal(undefined);
+            timers.delete(resumePoll[0]);
+            resumePoll[1].fn(...resumePoll[1].args);
+
+            expect(socket1.destroyed).to.equal(false);
+            expect(h.logs.warn).to.have.lengthOf(0);
+        } finally {
+            Date.now = origDateNow;
+        }
     });
 });
