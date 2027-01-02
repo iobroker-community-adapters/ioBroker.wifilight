@@ -79,10 +79,10 @@ Originally created by [soef](https://github.com/soef/ioBroker.wifilight), now ma
 <!--
     Placeholder for the next version (at the beginning of the line):
     ### **WORK IN PROGRESS**
-- (@Apollon77) Revised all texts and the translations
 -->
 
 ### **WORK IN PROGRESS**
+- (@Apollon77) Revised all texts and the translations
 - (copilot) Adapter requires node.js >= 22.22.2 now
 - (reloxx13) Added an `unreachable` indicator for devices that report reachability (#623).
 - (reloxx13) Device names now follow changes to the adapter configuration (#622).
