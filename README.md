@@ -13,7 +13,7 @@
 
 ## Getting started
 
-Control Wi-Fi lighting controllers on your local network. The current development version requires Node.js 22.19.0 or later, js-controller 6.0.11 or later and Admin 7.7.22 or later.
+Control Wi-Fi lighting controllers on your local network. The current development version requires Node.js 22.22.2 or later, js-controller 6.0.11 or later and Admin 7.7.22 or later.
 
 1. Connect the controller or Mi-Light bridge to your network. Reserve its IP address in your router so that the device ID stays stable.
 2. Install **wifilight** in ioBroker Admin, create an instance and open its settings.
@@ -79,6 +79,7 @@ Originally created by [soef](https://github.com/soef/ioBroker.wifilight), now ma
 <!--
     Placeholder for the next version (at the beginning of the line):
     ### **WORK IN PROGRESS**
+- (@Apollon77) Revised all texts and the translations
 -->
 
 ### **WORK IN PROGRESS**

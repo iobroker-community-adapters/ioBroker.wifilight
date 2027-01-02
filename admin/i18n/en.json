@@ -1,8 +1,9 @@
 {
-    "Cannot find any device": "Cannot find any device",
+    "Cannot find any device": "No new devices found",
     "Discover devices": "Discover devices",
-    "IP Address": "IP Address",
+    "IP Address": "IP address",
     "Type": "Type",
     "Port": "Port",
-    "Poll interval (sec)": "Poll interval (sec)"
+    "Poll interval (sec)": "Poll interval (sec)",
+    "Name": "Name"
 }

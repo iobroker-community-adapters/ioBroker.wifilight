@@ -5,15 +5,15 @@
     "news": {
       "2.0.3": {
         "en": "Trying to reconnect after the EHOSTUNREACH error code\nDependencies have been updated",
-        "de": "Versuchen, nach dem EHOSTUNREACH-Fehlercode wiederzuschalten\nAbhängigkeiten wurden aktualisiert",
-        "ru": "Попытка повторного подключения после кода ошибки EHOSTUNREACH\nЗависимость обновлена",
-        "pt": "Tentando se reconectar após o código de erro EHOSTUNREACH\nAs dependências foram atualizadas",
-        "nl": "Proberen opnieuw verbinding na de EHOSTUNREACH foutcode\nAfhankelijkheden zijn bijgewerkt",
-        "fr": "Essayer de se reconnecter après le code d'erreur EHOSTUNREACH\nLes dépendances ont été actualisées",
-        "it": "Cerca di riconnettersi dopo il codice di errore EHOSTUNREACH\nLe dipendenze sono state aggiornate",
-        "es": "Intenta volver a conectarse después del código de error EHOSTUNREACH\nSe han actualizado las dependencias",
+        "de": "Neuer Verbindungsversuch nach dem Fehlercode EHOSTUNREACH\nAbhängigkeiten wurden aktualisiert",
+        "ru": "Повторное подключение после кода ошибки EHOSTUNREACH\nЗависимости обновлены",
+        "pt": "Nova tentativa de conexão após o código de erro EHOSTUNREACH\nAs dependências foram atualizadas",
+        "nl": "Opnieuw verbinding maken na de foutcode EHOSTUNREACH\nAfhankelijkheden zijn bijgewerkt",
+        "fr": "Nouvelle tentative de connexion après le code d'erreur EHOSTUNREACH\nLes dépendances ont été mises à jour",
+        "it": "Nuovo tentativo di connessione dopo il codice di errore EHOSTUNREACH\nLe dipendenze sono state aggiornate",
+        "es": "Nuevo intento de conexión tras el código de error EHOSTUNREACH\nSe han actualizado las dependencias",
         "pl": "Próba ponownego połączenia po kodzie błędu EHOSTUNREACH\nZaktualizowano zależności",
-        "uk": "Намагатися від'єднатися після коду помилки EHOSTUNREACH\nЗалежність було оновлено",
+        "uk": "Повторне підключення після коду помилки EHOSTUNREACH\nЗалежності оновлено",
         "zh-cn": "尝试在 EHOSTUNREACH 错误代码后重新连接\n依赖关系已更新"
       },
       "2.0.1": {
@@ -84,16 +84,16 @@
     },
     "desc": {
       "en": "WiFi Light Devices",
-      "de": "WiFi-Licht-Geräte",
-      "ru": "WiFi Light устройства",
-      "uk": "WiFi Light пристрої",
-      "pt": "Luz Wi-Fi De Dispositivos",
-      "nl": "WiFi-Apparaten Licht",
-      "fr": "WiFi Des Appareils Légers",
-      "it": "WiFi Luce Di Dispositivi",
-      "es": "WiFi De Los Dispositivos De Luz",
-      "pl": "Oświetlenie Bezprzewodowy Dostęp Do Internetu",
-      "zh-cn": "无线光设备"
+      "de": "WLAN-Lichtgeräte",
+      "ru": "Осветительные устройства Wi-Fi",
+      "uk": "Освітлювальні пристрої Wi-Fi",
+      "pt": "Dispositivos de iluminação Wi-Fi",
+      "nl": "Wifi-verlichtingsapparaten",
+      "fr": "Appareils d'éclairage Wi-Fi",
+      "it": "Dispositivi di illuminazione Wi-Fi",
+      "es": "Dispositivos de iluminación Wi-Fi",
+      "pl": "Urządzenia oświetleniowe Wi-Fi",
+      "zh-cn": "Wi-Fi 照明设备"
     },
     "keywords": [
       "wifilight",

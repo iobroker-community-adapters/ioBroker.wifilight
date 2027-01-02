@@ -1,8 +1,9 @@
 {
-    "Cannot find any device": "Impossible de trouver un appareil",
-    "Discover devices": "Découvrez les appareils",
-    "IP Address": "Adress IP",
+    "Cannot find any device": "Aucun nouvel appareil trouvé",
+    "Discover devices": "Rechercher des appareils",
+    "IP Address": "Adresse IP",
     "Type": "Type",
     "Port": "Port",
-    "Poll interval (sec)": "Intervalle de sondage (sec)"
+    "Poll interval (sec)": "Intervalle d'interrogation (s)",
+    "Name": "Nom"
 }

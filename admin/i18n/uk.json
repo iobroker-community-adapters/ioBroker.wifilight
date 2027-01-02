@@ -1,8 +1,9 @@
 {
-    "Cannot find any device": "Не вдається знайти жодного пристрою",
-    "Discover devices": "Дізнайтеся про пристрої",
+    "Cannot find any device": "Нових пристроїв не знайдено",
+    "Discover devices": "Шукати пристрої",
     "IP Address": "IP-адреса",
-    "Poll interval (sec)": "Інтервал опитування (с)",
+    "Type": "Тип",
     "Port": "Порт",
-    "Type": "Тип"
+    "Poll interval (sec)": "Інтервал опитування (с)",
+    "Name": "Назва"
 }
